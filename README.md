@@ -4,6 +4,7 @@ A self-hosted family finance overview. Household Members import their bank State
 
 Pursegraph is meant to be reached only on the LAN or over a VPN. Never expose it to the internet.
 
+
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/spending-dark.png"><img alt="Spending by Category" src="docs/screenshots/spending-light.png"></picture>
 
 | Cash flow | Money flow | Review queue |
