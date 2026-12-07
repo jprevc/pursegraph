@@ -286,7 +286,7 @@ def _query(candidate: Transaction) -> Query:
         direction=_direction(candidate),
         amount=abs(candidate.amount),
         description=candidate.description,
-        detail=_detail(candidate),
+        detail=detail(candidate),
         examples=_examples(candidate),
     )
 
@@ -302,7 +302,7 @@ def _examples(candidate: Transaction) -> list[Example]:
     )
     latest = Transaction.objects.filter(pk__in=[t.pk for t in latest_per_merchant.only("pk")])
     return [
-        Example(_direction(t), t.description, _detail(t), t.subcategory)
+        Example(_direction(t), t.description, detail(t), t.subcategory)
         for t in latest.select_related("subcategory__category").order_by("-date", "-id")[
             :MAX_EXAMPLES
         ]
@@ -314,7 +314,7 @@ def _direction(t: Transaction) -> str:
     return "in" if t.amount > 0 else "out"
 
 
-def _detail(t: Transaction) -> str:
+def detail(t: Transaction) -> str:
     raw = t.raw if isinstance(t.raw, dict) else {}
     parts = [str(raw[key]).strip() for key in DETAIL_KEYS if raw.get(key)]
     if t.counterparty_name and t.counterparty_name != t.description:
