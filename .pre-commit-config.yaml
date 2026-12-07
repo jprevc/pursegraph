@@ -1,0 +1,26 @@
+# Install once per clone (worktrees share it): uv run pre-commit install
+# pre-commit runs the hooks on what is staged, setting unstaged changes aside meanwhile.
+repos:
+  - repo: local
+    hooks:
+      # The fixers change files and fail the commit; review their changes, stage them and commit again.
+      # They run the ruff in uv.lock, so the hook and CI agree on its version. --force-exclude keeps
+      # pyproject.toml's excludes (the migrations) when pre-commit names files.
+      - id: ruff-fix
+        name: ruff check --fix
+        entry: uv run -q ruff check --fix --exit-non-zero-on-fix --force-exclude
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+      - id: ruff-format
+        name: ruff format
+        entry: uv run -q ruff format --force-exclude
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+      - id: check
+        name: scripts/check --fast
+        entry: scripts/check --fast
+        language: system
+        pass_filenames: false
+        always_run: true

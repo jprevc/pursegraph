@@ -26,7 +26,7 @@ When the tdd skill calls for agreed seams, choose them yourself: the public inte
 
 ### Checks
 
-`scripts/check` runs every check (ruff, format, mypy, one-line template comments, imports without dev dependencies, pytest); `--fast` skips pytest. The pre-commit hook and CI run it.
+`scripts/check` runs every check (ruff, format, mypy, one-line template comments, imports without dev dependencies, pytest); `--fast` skips pytest. CI runs it; the pre-commit hook (`.pre-commit-config.yaml`) first fixes with ruff, then runs `--fast`.
 
 ### Branches
 
