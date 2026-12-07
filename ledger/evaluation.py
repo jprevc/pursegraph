@@ -66,7 +66,7 @@ def freeze(out: str, split_date: str, source: str) -> dict:
         manifest = {
             "version": VERSION,
             "split_date": split_date,
-            "fields": FIELDS,
+            "fields": FIELDS + ["detail"],
             "frozen_at": timezone.localdate().isoformat(),
             "source": source,
             "gold_rule": str(golden.query),
