@@ -60,7 +60,8 @@ for side in before after; do
     fi
 done
 
-# Each shot in both before/ and after/, side by side with a 24px gap, into cmp/.
+# Each shot in both before/ and after/, side by side with a 24px gap, into cmp/, scaled down to at
+# most 1600px wide so that reading one costs less context. before/ and after/ stay full size.
 uv run -q --no-project --with pillow python -I - "$out" <<'EOF'
 import sys
 from pathlib import Path
@@ -77,6 +78,9 @@ for after in sorted((out / "after").glob("*.png")):
     sheet = Image.new("RGB", (a.width + 24 + b.width, max(a.height, b.height)), "#888")
     sheet.paste(a, (0, 0))
     sheet.paste(b, (a.width + 24, 0))
-    sheet.save(out / "cmp" / after.name)
+    if sheet.width > 1600:
+        sheet = sheet.resize((1600, round(sheet.height * 1600 / sheet.width)), Image.LANCZOS)
+    # A 256-colour palette: resampling adds shades that would make the PNG bigger than before.
+    sheet.quantize(256).save(out / "cmp" / after.name, optimize=True)
 print(f"side by side (before | after): {out / 'cmp'}")
 EOF

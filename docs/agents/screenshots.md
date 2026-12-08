@@ -21,7 +21,7 @@ To check behaviour (a swap, a popover, focus), write a script in the scratchpad 
 
 1. Once the review fixes are committed, `scripts/compare <n> <scratchpad>/shots [page...] [--state <script.js>]`. It runs this worktree and `origin/main` side by side and shoots each page (names: `PAGES` in `scripts/shots.js`) in light and dark at desktop and phone size, into `before/` and `after/`, named `<page>-<light|dark>-<desk|phone>.png`. A page it reports as scrolling sideways in `after/` only is a bug to fix; in both, it predates the change, so say so in the PR.
    - **A state no page shows on load** (an open panel, a section below the fold, a connected Categorizer): pass `--state`. The script gets `BASE_URL DIR` as its arguments and shoots with `shoot(page, DIR, name)`; `compare` runs it against both servers before stopping them. With `--state` and no page, only the script runs.
-2. Read `cmp/<shot>.png`: each is one shot's before (left) and after (right), side by side. Read only the shots that show the change: every image Read costs context.
+2. Read `cmp/<shot>.png`: each is one shot's before (left) and after (right), side by side, scaled down to at most 1600 px wide for reading. Read only the shots that show the change: every image Read costs context. To see detail, read the full-size `after/<shot>.png` instead.
 3. When the user asks for the PR, `scripts/publish-shots <n> <scratchpad>/shots [shot...]` pushes branch `shots/<n>` and prints a Before/After Markdown table, one row per shot (e.g. `spending-dark-phone`); put the rows that show the change in the PR's Evidence.
 
 Re-running either script replaces the shots, so redo both after a late fix rather than noting that the shots are stale.
