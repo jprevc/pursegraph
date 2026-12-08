@@ -242,6 +242,20 @@ It prints the same differences, then applies or refuses each Statement on its ow
 
 A Statement is refused, and nothing on it changes, when its own fields (period, balances, bank, IBAN) changed, when rows were added or removed, when a changed Transaction is a Duplicate on it (re-parse the Statement that first had it instead), or when a Transaction another Statement also has changed its amount or running balance. A failed re-parse is skipped as failed. For a refused Statement, delete it and import its file again; that loses the manual outcomes on its Transactions.
 
+## Error reports
+
+Pursegraph can report production errors to a Sentry-compatible server, such as a self-hosted GlitchTip. It does so only when `SENTRY_DSN` is set in `.env`; without it nothing is sent.
+
+| Variable | Meaning |
+| --- | --- |
+| `SENTRY_DSN` | The project's DSN. Empty (the default) turns reporting off. |
+| `SENTRY_ENVIRONMENT` | The environment tag; `production` by default. |
+| `SENTRY_RELEASE` | The release tag; optional. |
+
+An event holds an unexpected error's type (not its message, which could quote a Statement), its stack trace (no local variables), the URL path and method of the request, and INFO-level log lines as breadcrumbs. It never holds request bodies, cookies, query strings, headers, or a Member's name, email or IP address.
+
+A Statement file that can't be parsed, on import or on re-parse, is one ERROR event, grouped by the parser and the kind of failure, not by Statement. It names the parser and the kind only: never the file name, file content, amounts, payees, IBANs or row text. The page shown to the Member still has the full message.
+
 ## Recovering a locked-out admin
 
 If an admin forgot their password, was deactivated, lost the admin flag, or is locked out after too many failed logins (5 failures lock that username from that IP for an hour):

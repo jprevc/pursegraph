@@ -6,11 +6,22 @@ from django.utils.translation import gettext as _
 
 
 class ParseError(Exception):
-    """The Statement can't be parsed. The message is shown to the Member."""
+    """The Statement can't be parsed. The message is shown to the Member.
+
+    `kind` is the stable description of the failure that error reports are grouped by; it never
+    holds Statement content. A plain message must therefore be static (it is the default `kind`);
+    anything quoting the Statement goes through `unsupported_row`. `parser` is the name of the
+    parser that gave up, set by `parse()`.
+    """
+
+    def __init__(self, message: str, kind: str = "") -> None:
+        super().__init__(message)
+        self.kind = kind or message
+        self.parser = ""
 
     @classmethod
     def unsupported_row(cls, text: str) -> "ParseError":
-        return cls(_("unsupported row: %(row)s") % {"row": text})
+        return cls(_("unsupported row: %(row)s") % {"row": text}, kind="unsupported row")
 
 
 @dataclass(frozen=True)

@@ -14,6 +14,7 @@ from django.db import transaction
 from django.db.models import Q
 
 from . import webhooks
+from .error_reports import report_parse_error
 from .importer import ImportRejected, check_balances_and_totals, run_automatic_steps
 from .models import Part, Source, Statement, Transaction
 from .parsers import ParsedRow, ParsedStatement, ParseError, parse
@@ -99,6 +100,7 @@ def reparse(statement: Statement) -> ReparseResult:
             content = file.read()
         parsed = parse(content, statement.format)
     except ParseError as error:
+        report_parse_error(error)
         result.error = str(error)
         return result
     except Exception as error:
