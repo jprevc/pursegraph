@@ -1,6 +1,6 @@
 # PostgreSQL for running the test suite on the host: `docker compose -f compose.test.yaml up -d`.
-# One serves every worktree: the fixed project name makes `up -d` in any worktree find the running one.
-name: pursegraph
+# One serves every worktree: the fixed project name, apart from production's, makes `up -d` in any worktree find the running one.
+name: pursegraph-test
 services:
   postgres-test:
     image: postgres:17
