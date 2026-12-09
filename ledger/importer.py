@@ -28,6 +28,7 @@ from pursegraph import figures
 
 from . import webhooks
 from .coverage import ONE_DAY
+from .error_reports import report_parse_error
 from .models import (
     Account,
     AccountIBAN,
@@ -192,6 +193,7 @@ def check_statement(*, content: bytes, filename: str) -> CheckedStatement:
     try:
         parsed = parse(content, format)
     except ParseError as error:
+        report_parse_error(error)
         raise ImportRejected(
             _(
                 "Pursegraph couldn't read it as a Statement from Sparkasse SI, OTP banka, N26 or Revolut."
