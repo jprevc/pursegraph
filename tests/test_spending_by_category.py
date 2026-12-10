@@ -364,3 +364,40 @@ def test_drill_down_rows_go_back_to_the_view_without_htmx(logged_in_client, hous
     ).content.decode()
 
     assert '<input type="hidden" name="next" value="/spending/?period=2026-09">' in page
+
+
+def test_drill_down_sorts_by_the_sort_in_its_query(logged_in_client, household):
+    food = subcategory("Food", "Groceries").category
+    query = {"period": "2026-09", "category": food.pk}
+
+    # The drill-down lists oldest first until asked otherwise.
+    oldest = drill_rows(logged_in_client, query)
+    assert drill_rows(logged_in_client, {**query, "sort": "newest"}) == oldest[::-1]
+
+
+def test_drill_down_headers_link_to_their_sort_and_keep_the_mark(logged_in_client, household):
+    food = subcategory("Food", "Groceries").category
+    query = {"period": "2026-09", "category": food.pk, "sort": "newest"}
+
+    page = logged_in_client.get("/spending/transactions/", query).content.decode()
+
+    assert page.count('aria-sort="descending"') == 1
+    assert 'hx-target="#drill"' in page
+    # The Date header, active on newest, flips to oldest; the others keep the mark and period.
+    assert (
+        f'hx-get="/spending/transactions/?period=2026-09&amp;category={food.pk}&amp;sort=oldest"'
+        in page
+    )
+    assert (
+        f'hx-get="/spending/transactions/?period=2026-09&amp;category={food.pk}&amp;sort=a-z"'
+        in page
+    )
+
+
+def test_drill_down_ignores_an_unknown_sort(logged_in_client, household):
+    food = subcategory("Food", "Groceries").category
+    query = {"period": "2026-09", "category": food.pk}
+
+    assert drill_rows(logged_in_client, {**query, "sort": "nonsense"}) == drill_rows(
+        logged_in_client, query
+    )

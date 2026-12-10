@@ -73,6 +73,14 @@ def test_drill_down_into_a_months_money_in_money_out_or_both(logged_in_client, h
     assert drill_rows(logged_in_client, url, {**params, "key": "2026-10"}) == []
 
 
+def test_a_cashflow_drill_down_sorts_too(logged_in_client, household):
+    params = {"period": "2026-Q3", "key": "2026-09:in"}
+    url = "/cashflow/transactions/"
+    oldest = drill_rows(logged_in_client, url, params)
+
+    assert drill_rows(logged_in_client, url, {**params, "sort": "newest"}) == oldest[::-1]
+
+
 def test_a_transaction_dated_ahead_of_today_still_counts(logged_in_client, household):
     groceries = Subcategory.objects.get(category__name="Food", name="Groceries")
     account = Transaction.objects.get(description="Mercator").account

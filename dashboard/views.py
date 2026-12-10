@@ -13,7 +13,7 @@ from django.utils.http import urlencode
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import ngettext
 
-from ledger import outcomes
+from ledger import facets, outcomes
 from ledger.models import Transaction
 from ledger.setup import in_setup_mode, others_invited
 from pursegraph.htmx import announce, wants_the_fragment_alone
@@ -256,9 +256,25 @@ def _drill_query(v: View, query: QueryDict) -> tuple[Period, queries.Filters, st
 def drill_rows(view: str, query: QueryDict) -> QuerySet[Transaction]:
     """The drill-down's Transactions for its `query`, each with what it counts there."""
     v = _view(view)
-    return queries.drill_down(v.name, *_drill_query(v, query)).select_related(
+    rows = queries.drill_down(v.name, *_drill_query(v, query)).select_related(
         "account", "subcategory__category"
     )
+    return rows.order_by(*_ordering(query))
+
+
+# The drill-down lists its Transactions oldest first unless `sort` names another order.
+DRILL_DEFAULT_SORT = "oldest"
+
+
+def _sort(query: QueryDict) -> str:
+    """The sort order `query` names, the drill-down's default if it names none or one that isn't."""
+    sort = query.get("sort", "")
+    return sort if sort in facets.SORTS else DRILL_DEFAULT_SORT
+
+
+def _ordering(query: QueryDict) -> tuple:
+    """What the drill-down's `query` orders its Transactions by."""
+    return facets.SORTS[_sort(query)][1]
 
 
 def transactions(request, view: str):
@@ -266,15 +282,17 @@ def transactions(request, view: str):
     by the mark and the period."""
     v = _view(view)
     period, filters, key = _drill_query(v, request.GET)
-    rows = queries.drill_down(v.name, period, filters, key).select_related(
-        "account", "subcategory__category"
-    )
+    rows = drill_rows(view, request.GET)
     label = queries.mark_label(v.name, period, filters, key) or _("Transactions")
     judged = completeness.Tracking(queries.heeded(v.name, filters).included()).completeness(period)
     # A month's mark takes its month's qualifier, as its table row does; any other mark the period's.
     month = re.search(r"\d{4}-\d{2}", key)
     marked = judged.month(month[0]) if month else None
     qualifier = completeness.qualifier((marked or judged).state)
+    sort = _sort(request.GET)
+    # A header's link: this drill-down's query, with the sort it gives.
+    base = [(k, x) for k, x in request.GET.lists() for x in x if k != "sort"]
+    columns = facets.sort_columns(sort, lambda picked: urlencode([*base, ("sort", picked)]))
     linked = queries.transactions_params(v.name, period, filters, key)
     # The same Transactions on the Transactions page, which carries the view's period and filters for the sidebar's
     # links and names the mark for its breadcrumb back.
@@ -286,6 +304,7 @@ def transactions(request, view: str):
                 ("dashboard", urlencode(_carried(v.named_period(request.GET), True, filters))),
                 ("view", v.name),
                 ("mark", key),
+                *([("sort", sort)] if sort != DRILL_DEFAULT_SORT else []),
             ]
         )
         if linked and rows
@@ -296,6 +315,8 @@ def transactions(request, view: str):
         "dashboard/_drill_down.html",
         {
             "transactions": rows,
+            "columns": columns,
+            "drill_url": reverse(f"{v.name}_transactions"),
             # What the mark counts: a Split Transaction's counted Parts only.
             "total": sum((t.counted for t in rows), Decimal(0)),  # type: ignore[attr-defined]
             # Named in the footnote when some Split here counts only some of its Parts.

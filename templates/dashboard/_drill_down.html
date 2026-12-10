@@ -8,7 +8,7 @@
   {% if transactions %}
   <div class="scroll">
   <table class="rows">
-    <thead><tr><th>{% translate "Date" %}</th><th>{% translate "Transaction" %}</th><th>{% translate "Account" %}</th><th>{% translate "Outcome" %}</th><th class="num">{% translate "Amount" %}</th></tr></thead>
+    <thead><tr>{% include "ledger/_sort_header.html" with column=columns.date %}{% include "ledger/_sort_header.html" with column=columns.transaction %}<th>{% translate "Account" %}</th><th>{% translate "Outcome" %}</th>{% include "ledger/_sort_header.html" with column=columns.amount num=True %}</tr></thead>
     {% for t in transactions %}{% include "ledger/_transaction_row.html" with drill=True %}{% endfor %}
   </table>
 {% include "ledger/_outcome_chips.html" %}
