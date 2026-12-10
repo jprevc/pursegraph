@@ -364,3 +364,11 @@ def test_drill_down_rows_go_back_to_the_view_without_htmx(logged_in_client, hous
     ).content.decode()
 
     assert '<input type="hidden" name="next" value="/spending/?period=2026-09">' in page
+
+
+def test_drill_down_sorts_by_the_sort_in_its_query(logged_in_client, household):
+    food = subcategory("Food", "Groceries").category
+    query = {"period": "2026-09", "category": food.pk}
+
+    newest = drill_rows(logged_in_client, query)
+    assert drill_rows(logged_in_client, {**query, "sort": "oldest"}) == newest[::-1]
