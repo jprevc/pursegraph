@@ -264,6 +264,10 @@ class Transaction(models.Model):
     )
     # The Categorizer's own probability of `suggested_subcategory`, from 0 to 1.
     confidence = models.FloatField(_("confidence"), null=True, blank=True)
+    # When a Suggestion of a Subcategory was stored, and when a Categorizer set the outcome from one.
+    # Null on rows from before they were kept, and on a Member's outcome.
+    suggested_at = models.DateTimeField(_("suggested at"), null=True, blank=True)
+    categorized_at = models.DateTimeField(_("categorized at"), null=True, blank=True)
 
     objects = TransactionQuerySet.as_manager()
 

@@ -25,7 +25,8 @@
       <div><dt>{% translate "Waiting for a suggestion" %}</dt><dd>{{ overview.waiting }} <span class="muted">{% if not overview.waiting %}{% translate "nothing waits" %}{% elif waiting_since %}{% blocktranslate %}since {{ waiting_since }}{% endblocktranslate %}{% endif %}</span></dd></div>
       <div><dt>{% translate "Last suggestion" %}</dt><dd>{% if overview.last_suggestion %}{{ last_suggestion_at }} <span class="muted">{% blocktranslate with name=overview.last_suggestion.name %}from {{ name }}{% endblocktranslate %}</span>{% else %}<span class="muted">{% translate "none yet" %}</span>{% endif %}</dd></div>
       <div><dt>{% translate "With a suggestion" %}</dt><dd>{{ overview.with_suggestion }}</dd></div>
-      <div><dt>{% translate "By Categorizers this month" %}</dt><dd>{{ overview.by_categorizers_this_month }}</dd></div>
+      <div><dt>{% translate "Suggested this month" %}</dt><dd>{{ overview.suggested_this_month }}</dd></div>
+      <div><dt>{% translate "Auto-accepted this month" %}</dt><dd>{{ overview.by_categorizers_this_month }}</dd></div>
     </dl>
     <a class="button" href="{% url 'api_and_webhooks' %}">{% icon "key" %}{% translate "API & Webhooks" %}</a>
   </section>

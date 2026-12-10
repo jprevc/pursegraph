@@ -12,7 +12,7 @@ they are asked again, such as after a model or prompt change.
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from django.db import transaction
@@ -134,7 +134,10 @@ class Overview:
     last_suggestion: ApiToken | None
     """The token that sent the last Suggestion stored, with when (`last_suggestion_at`); it may be revoked since."""
     by_categorizers_this_month: int
-    """Transactions dated this month whose outcome a Categorizer set."""
+    """Transactions whose outcome a Categorizer set this month (local), whatever their date."""
+    suggested_this_month: int
+    """Transactions a Categorizer sent a Suggestion for this month (local), whatever their date;
+    "no suggestion" answers don't count."""
     askable_again: int
     """Queued Transactions with an answer, usable or not, that `resuggest_queue` would clear."""
     ask_again_refusal: str
@@ -155,7 +158,6 @@ def overview() -> Overview:
     bins = [0] * (100 // BIN_WIDTH)
     for confidence in sureness:
         bins[min(int(confidence * 100 + 1e-9) // BIN_WIDTH, len(bins) - 1)] += 1
-    today = timezone.localdate()
     askable_again = queued.filter(confidence__isnull=False).count()
     return Overview(
         with_suggestion=len(sureness),
@@ -166,14 +168,20 @@ def overview() -> Overview:
         last_suggestion=ApiToken.objects.filter(last_suggestion_at__isnull=False)
         .order_by("-last_suggestion_at")
         .first(),
-        by_categorizers_this_month=Transaction.objects.filter(
-            source=Source.CATEGORIZER, date__year=today.year, date__month=today.month
-        ).count(),
+        by_categorizers_this_month=_this_month("categorized_at"),
+        suggested_this_month=_this_month("suggested_at"),
         askable_again=askable_again,
         ask_again_refusal=_ask_again_refusal(queued.count(), askable_again),
         bins=bins,
         clearing={step: sum(c * 100 + 1e-9 >= step for c in sureness) for step in STEPS},
     )
+
+
+def _this_month(field: str) -> int:
+    """How many Transactions have `field` (a timestamp) in the current local month."""
+    start = timezone.localtime().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    following = (start + timedelta(days=32)).replace(day=1)
+    return Transaction.objects.filter(**{f"{field}__gte": start, f"{field}__lt": following}).count()
 
 
 def _ask_again_refusal(queued: int, askable_again: int) -> str:
@@ -258,7 +266,8 @@ def _store(pk: int, suggestion: Suggestion | None) -> Received:
             return Received(stored=False, accepted=False)
         candidate.suggested_subcategory = suggestion.subcategory
         candidate.confidence = suggestion.confidence
-        candidate.save(update_fields=["suggested_subcategory", "confidence"])
+        candidate.suggested_at = timezone.now()
+        candidate.save(update_fields=["suggested_subcategory", "confidence", "suggested_at"])
         return Received(
             stored=True, accepted=bool(_accept_clearing(Transaction.objects.filter(pk=pk)))
         )
@@ -274,6 +283,8 @@ def _accept_clearing(transactions: "QuerySet[Transaction]") -> int:
     )
     for candidate in clearing:
         candidate.set_outcome(candidate.suggested_subcategory, source=Source.CATEGORIZER)
+        candidate.categorized_at = timezone.now()
+        candidate.save(update_fields=["categorized_at"])
     return len(clearing)
 
 
