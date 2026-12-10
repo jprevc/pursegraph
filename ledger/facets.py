@@ -3,6 +3,7 @@ query string, the Transactions it narrows to, and how many each facet option wou
 
 import re
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -400,8 +401,14 @@ _COLUMNS = {
 def columns(choice: Choice) -> dict[str, Column]:
     """The Date, Transaction and Amount headers, by those keys. A header's link gives its first sort order, or the
     other one while that order sorts the rows; it keeps the rest of the choice and goes back to the first page."""
+    return sort_columns(
+        choice.sort or NEWEST, lambda sort: choice.query(sort="" if sort == NEWEST else sort)
+    )
+
+
+def sort_columns(sort: str, query: Callable[[str], str]) -> dict[str, Column]:
+    """The headers for rows sorted by the order `sort` names; `query` gives the query string of a link to a sort."""
     labels = {"date": _("Date"), "transaction": _("Transaction"), "amount": _("Amount")}
-    sort = choice.sort or NEWEST
     result = {}
     for key, (first, second) in _COLUMNS.items():
         picked = second if sort == first else first
@@ -410,7 +417,7 @@ def columns(choice: Choice) -> dict[str, Column]:
         )
         result[key] = Column(
             labels[key],
-            choice.query(sort="" if picked == NEWEST else picked),
+            query(picked),
             str(SORTS[picked][0]),
             aria_sort,
         )
