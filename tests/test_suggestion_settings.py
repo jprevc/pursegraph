@@ -1,11 +1,12 @@
 import re
 from datetime import UTC, date, datetime
+from decimal import Decimal
 
 import pytest
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 
-from ledger import api_tokens
+from ledger import api_tokens, suggestions
 from ledger.models import Account, Setting, Source, Statement, Subcategory, Transaction
 from tests.conftest import group_caption, page_text, subcategory_id, transaction_id
 from tests.test_categorizer_api import WAITING, create_token
@@ -306,17 +307,50 @@ def test_the_strip_says_when_the_last_suggestion_arrived_and_from_which_token(
     assert "Check now" not in settings_page(admin_client)
 
 
-def test_the_strip_counts_the_suggestions(admin_client, at_1402):
-    suggest("Corner Shop", "Hiša kave", "Čevljar")  # all below 90 %, so all queued
-    Transaction.objects.update(date=date(2026, 10, 5))
+def test_the_strip_counts_by_when_the_categorizer_answered_not_the_date(admin_client, at_1402):
+    suggestions.set_threshold(Decimal("0.8"))
+    for description in ("Corner Shop", "Hiša kave", "Čevljar"):
+        make_transaction(description)  # dated June, an earlier month
+    FakeCategorizer(ANSWERS).run()  # Corner Shop 85 % is accepted; the others are queued
     make_transaction("Kiosk")  # not asked yet
-    Transaction.objects.filter(description="Corner Shop").update(
-        subcategory=subcategory_id("Food", "Groceries"), source=Source.CATEGORIZER
+
+    text = strip(admin_client)
+
+    assert "With a suggestion 2 Suggested this month 3 Auto-accepted this month 1" in text
+
+
+def test_a_categorizer_outcome_counts_as_auto_accepted_and_a_members_acceptance_does_not(
+    admin_client, at_1402
+):
+    suggestions.set_threshold(Decimal("0.8"))
+    suggest("Corner Shop", "Čevljar")
+    Transaction.objects.update(date=date(2026, 9, 5))
+    pk = transaction_id("Čevljar")
+    Transaction.objects.get(pk=pk).set_outcome(
+        Subcategory.objects.get(pk=subcategory_id("Shopping", "Clothing & shoes")),
+        source=Source.MANUAL,
     )
 
     text = strip(admin_client)
 
-    assert "With a suggestion 2 By Categorizers this month 1" in text
+    assert "Suggested this month 2 Auto-accepted this month 1" in text
+
+
+def test_no_suggestion_answers_and_old_timestamps_count_in_neither(admin_client, at_1402):
+    make_transaction("Kiosk")
+    FakeCategorizer({"Kiosk": None}).run()  # answers "no suggestion"
+    make_transaction("Bakery")
+    make_transaction("Florist")
+    last_month = datetime(2026, 9, 30, 21, 59, tzinfo=UTC)  # 23:59 in Ljubljana
+    Transaction.objects.filter(description="Bakery").update(
+        suggested_at=last_month, categorized_at=last_month
+    )
+    first_of_month = datetime(2026, 9, 30, 22, 0, tzinfo=UTC)  # 00:00 on 1 October in Ljubljana
+    Transaction.objects.filter(description="Florist").update(suggested_at=first_of_month)
+
+    text = strip(admin_client)
+
+    assert "Suggested this month 1 Auto-accepted this month 0" in text
 
 
 def test_the_chart_lists_how_sure_the_queued_suggestions_are(admin_client):
