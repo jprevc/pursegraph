@@ -1570,7 +1570,7 @@ button[aria-busy="true"], button[aria-busy="true"]:hover { opacity: .7; cursor: 
   position: fixed; z-index: 20; bottom: var(--s-5); left: calc(14.5rem + var(--s-8) + 15.75rem + var(--s-4)); right: var(--s-8);
   width: fit-content; max-width: calc(100vw - 14.5rem - var(--s-8) * 2 - 15.75rem - var(--s-4)); margin: 0 auto;
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3);
-  box-shadow: var(--shadow-pop); animation: bulk-in .18s ease-out;
+  border: 1px solid var(--line-strong); box-shadow: var(--shadow-pop); animation: bulk-in .18s ease-out;
 }
 @keyframes bulk-in { from { opacity: 0; transform: translateY(.5rem); } }
 /* Room to scroll the last row and the pager clear of the bar. */
