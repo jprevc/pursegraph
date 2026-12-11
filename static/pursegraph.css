@@ -1564,7 +1564,21 @@ button[aria-busy="true"], button[aria-busy="true"]:hover { opacity: .7; cursor: 
 
 /* The Transactions page's bulk bar: shown by static/bulk.js while any row is ticked; without JS the form is hidden. */
 .rows .c-pick { width: 2rem; padding-right: 0; }
-.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin: 0 0 var(--s-3); padding: var(--s-2) var(--s-3); }
+/* Floats over the results at the bottom of the viewport (the Pop shadow: it is an overlay), so showing it shifts nothing.
+   Desktop: centred between the rail's right edge and the main column's right padding. */
+.bulk-bar {
+  position: fixed; z-index: 20; bottom: var(--s-5); left: calc(14.5rem + var(--s-8) + 15.75rem + var(--s-4)); right: var(--s-8);
+  width: fit-content; max-width: calc(100vw - 14.5rem - var(--s-8) * 2 - 15.75rem - var(--s-4)); margin: 0 auto;
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--line-strong); box-shadow: var(--shadow-pop); animation: bulk-in .18s ease-out;
+}
+@keyframes bulk-in { from { opacity: 0; transform: translateY(.5rem); } }
+/* Room to scroll the last row and the pager clear of the bar. */
+main:has(.bulk-bar:not([hidden])) { padding-bottom: 9rem; }
+@media (max-width: 900px) {
+  .bulk-bar { left: var(--s-4); right: var(--s-4); max-width: none; bottom: calc(4rem + env(safe-area-inset-bottom) + var(--s-3)); }
+  main:has(.bulk-bar:not([hidden])) { padding-bottom: 12rem; }
+}
 .bulk-bar[hidden] { display: none; }
 .bulk-count { font-weight: 600; }
 .bulk-undo { display: inline; margin-left: var(--s-2); }
