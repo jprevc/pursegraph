@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from django.db import transaction
 from django.db.models import Min, QuerySet
+from django.utils import timezone
 
 from .models import Rule, Source, Transaction, TransactionQuerySet
 
@@ -70,6 +71,7 @@ def _set_outcome(transactions: QuerySet[Transaction], rule: Rule) -> int:
             source=Source.RULE,
             rule=rule,
             ambiguous_pairing=False,
+            decided_at=timezone.now(),
             **({"counterpart": None} if rule.subcategory_id is not None else {}),
         )
 

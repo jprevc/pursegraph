@@ -22,6 +22,7 @@ from itertools import groupby
 
 from django.db import transaction
 from django.db.models import Q, Subquery
+from django.utils import timezone
 
 from .models import UNRESOLVED, AccountIBAN, Source, Transaction, TransactionQuerySet
 from .rules import OVERWRITABLE
@@ -43,7 +44,7 @@ def apply_iban_rule(transactions: TransactionQuerySet) -> None:
     """Makes the unresolved ones of `transactions` whose counterparty IBAN is a Household IBAN Transfers."""
     transactions.unresolved().filter(
         counterparty_iban__in=Subquery(AccountIBAN.objects.values("iban"))
-    ).update(is_transfer=True, source=Source.IBAN)
+    ).update(is_transfer=True, source=Source.IBAN, decided_at=timezone.now())
 
 
 def recognise_transfers_to(ibans: list[str]) -> None:
@@ -154,6 +155,7 @@ def _link(side: Transaction, counterpart: Transaction, *, source: str) -> bool:
         counterpart.is_transfer = True
         counterpart.source = source
         counterpart.rule = None
+        counterpart.decided_at = timezone.now()
     counterpart.counterpart = side
     counterpart.ambiguous_pairing = False
     counterpart.save(
@@ -164,6 +166,7 @@ def _link(side: Transaction, counterpart: Transaction, *, source: str) -> bool:
             "rule",
             "counterpart",
             "ambiguous_pairing",
+            "decided_at",
         ]
     )
     side.counterpart = counterpart

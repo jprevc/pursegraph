@@ -21,6 +21,7 @@ from pathlib import PurePath
 from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction
 from django.db.models import Sum
+from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 
@@ -424,7 +425,9 @@ def run_automatic_steps(new: TransactionQuerySet) -> AutomaticSteps:
     # None once an admin deleted it; fees then wait in the Review queue.
     bank_fees = Subcategory.objects.filter(is_bank_fees=True).first()
     if bank_fees:
-        new.unresolved().filter(is_fee=True).update(subcategory=bank_fees, source=Source.PARSER)
+        new.unresolved().filter(is_fee=True).update(
+            subcategory=bank_fees, source=Source.PARSER, decided_at=timezone.now()
+        )
     apply_iban_rule(new)
     before_rules = pair(new)
     rule_count = apply_rules(new)

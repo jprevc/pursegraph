@@ -3,6 +3,7 @@ catch-all Subcategory, listed last; a catch-all can't be deleted; a Category is 
 
 from django.db import transaction
 from django.db.models import Count, F, Max, Prefetch, Sum
+from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 
@@ -127,7 +128,10 @@ def _move_parts(subcategory: Subcategory, catch_all: Subcategory) -> None:
         part = t.parts.get()
         part.delete()
         Transaction.objects.filter(pk=t.pk).update(
-            subcategory=part.subcategory, is_split=False, source=Source.MANUAL
+            subcategory=part.subcategory,
+            is_split=False,
+            source=Source.MANUAL,
+            decided_at=timezone.now(),
         )
 
 

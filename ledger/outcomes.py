@@ -6,6 +6,7 @@ from decimal import Decimal
 from django.db import IntegrityError
 from django.db import transaction as db_transaction
 from django.db.models import Count
+from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from pursegraph import figures
@@ -92,6 +93,7 @@ def restore(states: list[dict]) -> None:
                     rule_id=s["rule"],
                     counterpart_id=s["counterpart"],
                     ambiguous_pairing=s["ambiguous_pairing"],
+                    decided_at=timezone.now() if s["source"] else None,
                 )
                 Part.objects.bulk_create(
                     Part(transaction_id=s["pk"], subcategory_id=sub, amount=Decimal(amount))
@@ -128,6 +130,7 @@ def split(transaction: Transaction, parts: list[tuple[Subcategory, Decimal]]) ->
             rule=None,
             counterpart=None,
             ambiguous_pairing=False,
+            decided_at=timezone.now(),
         )
         Part.objects.bulk_create(
             Part(transaction=transaction, subcategory=subcategory, amount=amount)
