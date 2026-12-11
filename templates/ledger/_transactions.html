@@ -17,6 +17,19 @@
   {% if names %}<span class="named">· {{ names|join:", " }}</span>
   <a class="clear-filters" href="{{ clear_url }}" hx-get="{{ clear_url }}">{% translate "Clear filters" %}</a>{% endif %}
 </p>
+{% for message in messages %}<div class="panel notice status {{ message.tags }}" role="status">{{ message }}{% if bulk_undo_key and message.level_tag == "success" and forloop.last %}
+  <form class="bulk-undo" method="post" action="{% url 'transactions_bulk_undo' %}" data-bulk-undo>{% csrf_token %}<input type="hidden" name="key" value="{{ bulk_undo_key }}"><input type="hidden" name="next" value="{{ request.get_full_path }}"><button type="submit" class="link">{% translate "Undo" %}</button></form>{% endif %}</div>{% endfor %}
+<form id="bulk-form" class="bulk-bar panel" method="post" action="{% url 'transactions_bulk' %}" hidden data-bulk-bar>
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+  <span class="bulk-count" aria-live="polite" data-bulk-count></span>
+  <label class="sr" for="bulk-outcome">{% translate "Subcategory for the selected Transactions" %}</label>
+  <select id="bulk-outcome" name="outcome" required>
+    <option value="" selected disabled>{% translate "Choose a Subcategory" %}</option>
+    {% for category in categories %}<optgroup label="{{ category.name }}">{% for s in category.subcategories.all %}<option value="{{ s.pk }}">{{ category.name }} › {{ s.name }}</option>{% endfor %}</optgroup>{% endfor %}
+  </select>
+  <button type="submit" class="button primary">{% translate "Apply" %}</button>
+</form>
 <div class="tx-grid">
   <aside id="rail" class="rail panel" popover aria-labelledby="rail-h" {% include "ledger/_facet_swap.html" %}>
     {% include "ledger/_facets.html" %}
@@ -26,10 +39,10 @@
     {% if page.object_list %}
     <div class="scroll">
     <table class="rows">
-      <thead><tr>{% include "ledger/_sort_header.html" with column=columns.date %}{% include "ledger/_sort_header.html" with column=columns.transaction %}<th>{% translate "Account" %}</th><th>{% translate "Outcome" %}</th>{% include "ledger/_sort_header.html" with column=columns.amount num=True %}</tr></thead>
+      <thead><tr><th class="c-pick"><input type="checkbox" data-select-all form="bulk-form" aria-label="{% translate 'Select every Transaction on this page' %}"></th>{% include "ledger/_sort_header.html" with column=columns.date %}{% include "ledger/_sort_header.html" with column=columns.transaction %}<th>{% translate "Account" %}</th><th>{% translate "Outcome" %}</th>{% include "ledger/_sort_header.html" with column=columns.amount num=True %}</tr></thead>
       {% for t in page.object_list %}{% include "ledger/_transaction_row.html" %}{% endfor %}
     </table>
-    {% include "ledger/_outcome_chips.html" %}
+    {% include "ledger/_outcome_chips.html" with selectable=True %}
     </div>
     {% if page.has_other_pages %}
     <nav class="pager" aria-label="{% translate 'Pages' %}" data-scroll-top hx-headers='{"X-Pager": "true"}' {% include "ledger/_facet_swap.html" %}>

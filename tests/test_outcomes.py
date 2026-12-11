@@ -1,7 +1,15 @@
+import re
+
 import pytest
 
 from ledger.models import Category
-from tests.conftest import outcome_shown, review_queue_count, subcategory_id, transaction_id
+from tests.conftest import (
+    outcome_shown,
+    page_text,
+    review_queue_count,
+    subcategory_id,
+    transaction_id,
+)
 from tests.test_import import upload
 
 pytestmark = pytest.mark.django_db
@@ -118,3 +126,99 @@ def test_fees_wait_for_review_once_bank_fees_is_deleted(logged_in_client, admin_
 
     page = logged_in_client.get("/transactions/").content.decode()
     assert outcome_shown(page, "Fee: Corner Shop") == "Awaiting review"
+
+
+def _bulk(client, descriptions, outcome, **extra):
+    return client.post(
+        "/transactions/bulk/",
+        {"transaction": [transaction_id(d) for d in descriptions], "outcome": outcome, **extra},
+        follow=True,
+    )
+
+
+def test_bulk_change_sets_one_subcategory_on_every_selected_transaction(logged_in_client):
+    upload(logged_in_client)
+    groceries = subcategory_id("Food", "Groceries")
+
+    response = _bulk(logged_in_client, ["Corner Shop", "Fee: Corner Shop"], groceries)
+
+    page = response.content.decode()
+    assert outcome_shown(page, "Corner Shop") == "Food → Groceries"
+    assert outcome_shown(page, "Fee: Corner Shop") == "Food → Groceries"
+    assert "Saved 2 Transactions as Food → Groceries." in page_text(page)
+    assert "data-bulk-undo" in page
+
+
+def test_bulk_change_skips_transfers_and_says_so(logged_in_client):
+    upload(logged_in_client)
+    logged_in_client.post(
+        f"/transactions/{transaction_id('To Janez Kranjc')}/outcome/", {"outcome": "transfer"}
+    )
+
+    response = _bulk(
+        logged_in_client,
+        ["Corner Shop", "To Janez Kranjc"],
+        subcategory_id("Food", "Groceries"),
+    )
+
+    page = response.content.decode()
+    assert outcome_shown(page, "Corner Shop") == "Food → Groceries"
+    assert outcome_shown(page, "To Janez Kranjc") == "Transfer"
+    assert "1 skipped" in page_text(page)
+
+
+def test_one_undo_restores_every_bulk_changed_transaction(logged_in_client):
+    upload(logged_in_client)
+    response = _bulk(
+        logged_in_client, ["Corner Shop", "Fee: Corner Shop"], subcategory_id("Food", "Groceries")
+    )
+    found = re.search(r'name="key" value="([^"]+)"', response.content.decode())
+    assert found
+    key = found.group(1)
+
+    undone = logged_in_client.post("/transactions/bulk/undo/", {"key": key}, follow=True)
+
+    page = undone.content.decode()
+    assert outcome_shown(page, "Corner Shop") == "Awaiting review"
+    assert outcome_shown(page, "Fee: Corner Shop") == "Finance → Bank fees"
+
+
+def test_bulk_change_with_nothing_selected_or_a_bad_subcategory_changes_nothing(
+    logged_in_client,
+):
+    upload(logged_in_client)
+
+    empty = _bulk(logged_in_client, [], subcategory_id("Food", "Groceries"))
+    bad = _bulk(logged_in_client, ["Corner Shop"], "999999")
+
+    assert "Select Transactions first" in page_text(empty.content.decode())
+    assert "isn't a Subcategory" in page_text(bad.content.decode())
+    page = logged_in_client.get("/transactions/").content.decode()
+    assert outcome_shown(page, "Corner Shop") == "Awaiting review"
+
+
+def test_transactions_have_checkboxes_but_drill_downs_do_not(logged_in_client):
+    upload(logged_in_client)
+
+    page = logged_in_client.get("/transactions/").content.decode()
+
+    assert 'name="transaction"' in page
+    assert "data-select-all" in page
+
+
+def test_rows_outside_the_transactions_page_have_no_checkboxes(logged_in_client):
+    upload(logged_in_client)
+
+    page = logged_in_client.get("/rules/new/").content.decode()
+
+    assert "data-select-row" not in page
+
+
+def test_bulk_change_ignores_look_alike_digits(logged_in_client):
+    upload(logged_in_client)
+
+    response = logged_in_client.post(
+        "/transactions/bulk/", {"transaction": ["²"], "outcome": "①"}, follow=True
+    )
+
+    assert response.status_code == 200
