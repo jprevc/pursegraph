@@ -17,3 +17,5 @@ Each is a judgement call: report it with the hunk and the reason.
 - **A class belongs to its surface:** a class a template uses is defined in that surface's section of `static/pursegraph.css` or is a shared component. Reusing another surface's class carries its styles along. The period stepper reused `.step`, the Get started card's class, and its padding pushed the arrow out of place (#177).
 - **Test names say what the test checks:** a name that claims more than the assertions check (e.g. "is saved" when it checks an attribute) is a finding.
 - **Comments read without the diff:** a comment says what the code is or why it is that way. It doesn't say what changed or what the code used to be.
+- **Docstrings are reST:** parameters, returns and raises use field lists (`:param name:`, `:returns:`, `:raises Type:`), not Google or NumPy sections.
+- **A data class's docstring describes the class:** it opens with what the class is and lists its fields, such as "One results page, as read by a page reader: its Items, reported count and blocked flag." An opener like "What a page reader makes of one page" is a finding.
