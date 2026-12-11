@@ -31,3 +31,5 @@ Every Transaction, narrowed by facets, read 25 at a time. The page answers "find
   - **Filter sheet:** the button opens the rail as a bottom sheet, like More: 18px top corners, a grip, up to 90vh, scrolling. It is titled "Filter", with "Clear all" on the right, which keeps the sort. Its foot is a sticky full-width 44px primary button, "Show 142 Transactions", which closes it. Picks apply live underneath.
   - **Header bar (≤600px):** the rows are stacked cards there, but the header row stays above them as a bar of the three sortable headers, spread across, each a 44px-tall target.
   - **Pager:** centred, with 40px page buttons; the "26–50 of 192" range is hidden.
+
+The bulk bar floats at the bottom of the viewport over the results (Pop shadow, slide-up unless motion is reduced), centred on the results panel and above the tab bar on a phone. It is out of the layout flow, so ticking a row moves nothing; `main` gains bottom padding while it shows so the last row and pager scroll clear of it.
