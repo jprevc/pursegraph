@@ -3,7 +3,7 @@ under the row, names the Transaction in its title, marks the current outcome's c
 `categories` and `most_used`. {% endcomment %}
 <template class="outcome-chips">
   <tr class="chip-panel">
-    <td colspan="5">
+    <td colspan="{% if selectable %}6{% else %}5{% endif %}">
       <div class="pick" role="group">
         <div class="pick-head">
           <p class="pick-title" data-title="{% translate 'Choose an outcome for %(description)s' %}"></p>

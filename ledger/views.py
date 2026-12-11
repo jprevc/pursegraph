@@ -1,5 +1,7 @@
 import base64
 import json
+import re
+import uuid
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import wraps
@@ -424,10 +426,16 @@ def transactions(request):
     alone = wants_the_fragment_alone(request)
     in_place = alone and request.headers.get("HX-Target") == "results"
     title = str(_(" · ")).join([_("Transactions"), *names[:2]])
+    # Only a whole page shows the flash messages, so only it takes the Undo.
+    saved_key = "" if alone else request.session.pop(BULK_SAVED_SESSION_KEY, "")
     response = render(
         request,
         "ledger/_transactions.html" if alone else "ledger/transactions.html",
         {
+            "selectable": True,
+            "bulk_undo_key": saved_key
+            if saved_key in request.session.get(BULK_UNDO_SESSION_KEY, {})
+            else "",
             "choice": choice,
             "groups": groups,
             "columns": facets.columns(choice),
@@ -816,6 +824,94 @@ def transaction_outcome(request, pk):
     return redirect(next_url)
 
 
+_ASCII_DIGITS = re.compile(r"[0-9]+")
+BULK_UNDO_SESSION_KEY = "bulk_undo"
+BULK_SAVED_SESSION_KEY = "bulk_saved"
+
+
+def _bulk_next(request) -> str:
+    next_url = request.POST.get("next", "")
+    if not url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
+        return reverse("transactions")
+    return next_url
+
+
+@require_POST
+def transactions_bulk(request):
+    """Sets one Subcategory, by hand, on the Transactions selected on the Transactions page. Transfers, Splits and
+    pairings still to settle are skipped and counted. One Undo, kept in the session, restores them all. Nothing
+    selected or an unknown Subcategory changes nothing and says so."""
+    back = redirect(_bulk_next(request))
+    pks = {int(pk) for pk in request.POST.getlist("transaction") if _ASCII_DIGITS.fullmatch(pk)}
+    if not pks:
+        messages.error(request, _("Select Transactions first. Nothing changed."))
+        return back
+    value = request.POST.get("outcome", "")
+    subcategory = (
+        Subcategory.objects.select_related("category").filter(pk=value).first()
+        if _ASCII_DIGITS.fullmatch(value)
+        else None
+    )
+    if subcategory is None:
+        messages.error(request, _("That isn't a Subcategory. Nothing changed."))
+        return back
+    before: list[dict] = []
+    with db_transaction.atomic():
+        plain = Transaction.objects.select_for_update().filter(
+            pk__in=pks,
+            is_transfer=False,
+            is_split=False,
+            ambiguous_pairing=False,
+            counterpart__isnull=True,
+        )
+        for t in plain:
+            before += outcomes.snapshot(t)
+            t.set_outcome(subcategory, source=Source.MANUAL)
+    skipped = len(pks) - len(before)
+    said = ngettext(
+        "Saved %(count)d Transaction as %(outcome)s.",
+        "Saved %(count)d Transactions as %(outcome)s.",
+        len(before),
+    ) % {"count": len(before), "outcome": f"{subcategory.category.name} → {subcategory.name}"}
+    if skipped:
+        said += " " + _(
+            "%(count)d skipped: Transfers, Splits and pairings to settle stay as they are."
+        ) % {"count": skipped}
+    if before:
+        key = uuid.uuid4().hex  # one per change, so that repeating a selection keeps the first Undo
+        undo = request.session.get(BULK_UNDO_SESSION_KEY, {})
+        undo[key] = before
+        request.session[BULK_UNDO_SESSION_KEY] = dict(list(undo.items())[-UNDO_KEPT:])
+        request.session[BULK_SAVED_SESSION_KEY] = key
+    messages.success(request, said)
+    return back
+
+
+@require_POST
+def transactions_bulk_undo(request):
+    """Puts back the outcomes a bulk change replaced, all of them at once."""
+    key = request.POST.get("key", "")
+    before = request.session.get(BULK_UNDO_SESSION_KEY, {}).pop(key, None)
+    request.session.modified = True
+    if before is None:
+        return HttpResponseBadRequest()
+    try:
+        outcomes.restore(before)
+    except outcomes.UndoRefused:
+        messages.error(request, _("Couldn't undo. Nothing changed."))
+    else:
+        messages.success(
+            request,
+            ngettext(
+                "Undone. %(count)d Transaction is back to what it was.",
+                "Undone. %(count)d Transactions are back to what they were.",
+                len(before),
+            )
+            % {"count": len(before)},
+        )
+    return redirect(_bulk_next(request))
+
+
 @require_POST
 def transaction_split(request, pk):
     """Splits a Transaction into the Parts posted (`ledger.forms.split_parts`), by hand. HTMX gets the row back with
@@ -901,6 +997,7 @@ def _transaction_row(request, pk: int, *, saved=False) -> tuple[HttpResponse, Tr
             "saved": saved,
             "listed": listed,
             "drill": bool(shown_in and shown_in.drill),
+            "selectable": bool(shown_in and not shown_in.drill),
             "refresh_review_queue_count": True,
         },
     )

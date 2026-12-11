@@ -1561,3 +1561,10 @@ button[aria-busy="true"], button[aria-busy="true"]:hover { opacity: .7; cursor: 
   .busy::before { width: 100%; opacity: .5; }
   .progress.indeterminate i { width: 100%; opacity: .5; }
 }
+
+/* The Transactions page's bulk bar: shown by static/bulk.js while any row is ticked; without JS the form is hidden. */
+.rows .c-pick { width: 2rem; padding-right: 0; }
+.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin: 0 0 var(--s-3); padding: var(--s-2) var(--s-3); }
+.bulk-bar[hidden] { display: none; }
+.bulk-count { font-weight: 600; }
+.bulk-undo { display: inline; margin-left: var(--s-2); }
