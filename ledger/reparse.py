@@ -282,7 +282,11 @@ def apply_changes(result: ReparseResult) -> list[OutcomeChange]:
             pks = [t.pk for t in dropped]
             Part.objects.filter(transaction__in=pks).delete()
             Transaction.objects.filter(pk__in=pks).update(
-                is_split=False, source="", suggested_subcategory=None, confidence=None
+                is_split=False,
+                source="",
+                decided_at=None,
+                suggested_subcategory=None,
+                confidence=None,
             )
         outcome_changes = [
             OutcomeChange(
@@ -298,6 +302,7 @@ def apply_changes(result: ReparseResult) -> list[OutcomeChange]:
                 subcategory=None,
                 is_transfer=False,
                 source="",
+                decided_at=None,
                 rule=None,
                 counterpart=None,
                 ambiguous_pairing=False,

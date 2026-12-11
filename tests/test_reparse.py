@@ -5,6 +5,7 @@ from io import StringIO
 
 import pytest
 from django.core.management import CommandError, call_command
+from django.utils import timezone
 
 from ledger.models import Rule, Source, Statement, Subcategory, Transaction
 from tests.conftest import deliveries, make_account, page_text, transaction_id
@@ -204,12 +205,14 @@ def test_apply_reruns_an_automatic_outcome_and_clears_the_suggestion(statement):
         source=Source.CATEGORIZER,
         suggested_subcategory=shopping(),
         confidence=0.95,
+        decided_at=timezone.now(),
     )
 
     output = reparse("--apply")
 
     fixed = Transaction.objects.get(pk=transaction_id("Mercator Žalec"))
     assert (fixed.subcategory, fixed.source) == (groceries(), Source.RULE)
+    assert fixed.decided_at is not None
     assert (fixed.suggested_subcategory, fixed.confidence) == (None, None)
     assert (
         "2026-06-11 -12.34 Mercator Žalec: Shopping / Other (Categorizer) → Food / Groceries (Rule)"
@@ -479,3 +482,17 @@ def test_an_otp_statement_is_reparsed_from_its_layout_text(logged_in_client, mem
 
     assert "Ana's OTP 2026-08-01–2026-08-31" in output
     assert "1 Statement re-parsed: 1 unchanged, 0 with differences, 0 failed." in output
+
+
+def test_apply_clears_decided_at_with_an_automatic_outcome_no_rule_takes_again(statement):
+    Transaction.objects.filter(description="Mercator Žalec").update(
+        description="Shop 123",
+        subcategory=shopping(),
+        source=Source.CATEGORIZER,
+        decided_at=timezone.now(),
+    )
+
+    reparse("--apply")
+
+    fixed = Transaction.objects.get(pk=transaction_id("Mercator Žalec"))
+    assert (fixed.source, fixed.decided_at) == ("", None)

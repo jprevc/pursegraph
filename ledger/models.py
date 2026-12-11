@@ -2,6 +2,7 @@ from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.db import models, transaction
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import ngettext
 
@@ -268,6 +269,8 @@ class Transaction(models.Model):
     # Null on rows from before they were kept, and on a Member's outcome.
     suggested_at = models.DateTimeField(_("suggested at"), null=True, blank=True)
     categorized_at = models.DateTimeField(_("categorized at"), null=True, blank=True)
+    # When the outcome was set, whoever set it; null while unresolved, and on rows from before the field existed.
+    decided_at = models.DateTimeField(_("decided at"), null=True, blank=True)
 
     objects = TransactionQuerySet.as_manager()
 
@@ -393,6 +396,7 @@ class Transaction(models.Model):
         self.source = source
         self.rule = rule
         self.ambiguous_pairing = False
+        self.decided_at = timezone.now()
         if not self.is_transfer and self.counterpart_id:
             Transaction.objects.filter(pk=self.counterpart_id).update(counterpart=None)
             self.counterpart = None
@@ -405,6 +409,7 @@ class Transaction(models.Model):
                 "rule",
                 "counterpart",
                 "ambiguous_pairing",
+                "decided_at",
             ]
         )
 
