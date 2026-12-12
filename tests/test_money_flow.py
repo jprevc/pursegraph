@@ -3,8 +3,10 @@ import re
 from datetime import date
 
 import pytest
+from django.test import Client
 
 from ledger.models import Category, Subcategory, Transaction
+from members.models import Member
 
 from .conftest import EUR, drill_rows, view_chart
 
@@ -14,19 +16,19 @@ TODAY = date(2026, 10, 15)
 
 
 @pytest.fixture(autouse=True)
-def today(monkeypatch):
+def today(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("dashboard.periods.today", lambda: TODAY)
 
 
-def category_key(name):
+def category_key(name: str) -> str:
     return str(Category.objects.get(name=name).pk)
 
 
-def income_key(name):
+def income_key(name: str) -> str:
     return f"in:{Subcategory.objects.get(category__name='Income', name=name).pk}"
 
 
-def flow_table(page):
+def flow_table(page: str) -> list[tuple[str, str, str]]:
     """Each group of the table, Money in and Money out, with its lines, then the balance line."""
     rows = re.findall(r'<tr class="(mark|subcategory|balance)"[^>]*>(.*?)</tr>', page, re.S)
     return [
@@ -41,7 +43,9 @@ def flow_table(page):
     ]
 
 
-def test_money_flow_runs_from_income_to_categories(logged_in_client, household):
+def test_money_flow_runs_from_income_to_categories(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get("/money-flow/", {"period": "2026-09"}).content.decode()
 
     assert "Money flow" in page
@@ -58,7 +62,9 @@ def test_money_flow_runs_from_income_to_categories(logged_in_client, household):
     ]
 
 
-def test_the_sankey_has_uniquely_named_nodes_and_balanced_links(logged_in_client, household):
+def test_the_sankey_has_uniquely_named_nodes_and_balanced_links(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     food, shopping = category_key("Food"), category_key("Shopping")
     salary, interest = income_key("Salary"), income_key("Interest")
     page = logged_in_client.get("/money-flow/", {"period": "2026-09"}).content.decode()
@@ -89,7 +95,9 @@ def test_the_sankey_has_uniquely_named_nodes_and_balanced_links(logged_in_client
     assert chart["drill"] == "/money-flow/transactions/?period=2026-09&key="
 
 
-def test_spending_more_than_came_in_is_spent_beyond_money_in(logged_in_client, household):
+def test_spending_more_than_came_in_is_spent_beyond_money_in(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get("/money-flow/", {"period": "2026-10"}).content.decode()
 
     assert flow_table(page)[-1] == ("balance", "Spent beyond money in", f"777,00{EUR}")
@@ -99,7 +107,7 @@ def test_spending_more_than_came_in_is_spent_beyond_money_in(logged_in_client, h
     ]
 
 
-def test_drill_down_into_a_node(logged_in_client, household):
+def test_drill_down_into_a_node(logged_in_client: Client, household: dict[str, Member]) -> None:
     url = "/money-flow/transactions/"
     params = {"period": "2026-09"}
 
@@ -119,7 +127,9 @@ def test_drill_down_into_a_node(logged_in_client, household):
     assert len(drill_rows(logged_in_client, url, {**params, "key": "household"})) == 10
 
 
-def test_a_category_netting_to_a_refund_keeps_the_sankey_balanced(logged_in_client, household):
+def test_a_category_netting_to_a_refund_keeps_the_sankey_balanced(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     shopping = Subcategory.objects.get(category__name="Shopping", name="Other")
     account = Transaction.objects.get(description="Shoe shop").account
     Transaction.objects.create(
@@ -138,7 +148,9 @@ def test_a_category_netting_to_a_refund_keeps_the_sankey_balanced(logged_in_clie
     assert into == pytest.approx(out_of)
 
 
-def test_each_income_node_wears_its_own_income_categorys_hue(logged_in_client, household):
+def test_each_income_node_wears_its_own_income_categorys_hue(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     gifts = Category.objects.create(name="Gifts", kind=Category.Kind.INCOME)
     birthday = Subcategory.objects.create(category=gifts, name="Birthday")
     account = Transaction.objects.get(description="Shoe shop").account

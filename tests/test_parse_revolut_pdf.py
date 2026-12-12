@@ -5,12 +5,13 @@ from pathlib import Path
 import pytest
 
 from ledger.parsers import ParseError, Totals, parse, parse_pdf_text
+from ledger.parsers.types import ParsedRow
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FIXTURE = (FIXTURES / "revolut.txt").read_text()
 
 
-def test_revolut_pdf_statement():
+def test_revolut_pdf_statement() -> None:
     statement = parse_pdf_text(FIXTURE)
 
     assert statement.bank == "revolut"
@@ -26,7 +27,7 @@ def test_revolut_pdf_statement():
     assert statement.skipped_count == 0
 
 
-def test_revolut_pdf_rows():
+def test_revolut_pdf_rows() -> None:
     rows = parse_pdf_text(FIXTURE).rows
 
     assert [
@@ -59,7 +60,7 @@ def test_revolut_pdf_rows():
     assert [r.is_fee for r in rows] == [False, False, False, True, False, True, False, False]
 
 
-def test_revolut_pdf_keeps_the_merchant_line_in_raw():
+def test_revolut_pdf_keeps_the_merchant_line_in_raw() -> None:
     first = parse_pdf_text(FIXTURE).rows[0]
 
     assert first.raw["to"] == "Hisa Kave, Ljubljana"
@@ -71,7 +72,7 @@ def test_revolut_pdf_keeps_the_merchant_line_in_raw():
     ]
 
 
-def test_revolut_pdf_keeps_the_fx_rate_and_original_amount_in_the_payments_raw():
+def test_revolut_pdf_keeps_the_fx_rate_and_original_amount_in_the_payments_raw() -> None:
     rows = parse_pdf_text(FIXTURE).rows
     card, swift = rows[2], rows[4]
 
@@ -82,16 +83,16 @@ def test_revolut_pdf_keeps_the_fx_rate_and_original_amount_in_the_payments_raw()
     assert swift.raw["to"] == "Janez Kranjc, DE89370400440532013000"
 
 
-def test_revolut_pdf_gives_the_rows_the_revolut_csv_gives_for_the_same_period():
+def test_revolut_pdf_gives_the_rows_the_revolut_csv_gives_for_the_same_period() -> None:
     csv_rows = parse((FIXTURES / "revolut.csv").read_bytes(), "csv").rows
 
-    def fields(r):
+    def fields(r: ParsedRow) -> tuple[date, Decimal, str, str | None, Decimal | None, bool]:
         return (r.date, r.amount, r.description, r.counterparty_name, r.running_balance, r.is_fee)
 
     assert [fields(r) for r in parse_pdf_text(FIXTURE).rows] == [fields(r) for r in csv_rows]
 
 
-def replace(old, new):
+def replace(old: str, new: str) -> str:
     assert old in FIXTURE
     return FIXTURE.replace(old, new)
 
@@ -140,14 +141,14 @@ def replace(old, new):
         ),
     ],
 )
-def test_revolut_pdf_rejects_an_unrecognised_row(old, new, row):
+def test_revolut_pdf_rejects_an_unrecognised_row(old: str, new: str, row: str) -> None:
     with pytest.raises(ParseError) as error:
         parse_pdf_text(replace(old, new))
 
     assert str(error.value) == f"unsupported row: {row}"
 
 
-def test_revolut_pdf_joins_a_row_split_by_a_page_break():
+def test_revolut_pdf_joins_a_row_split_by_a_page_break() -> None:
     text = replace("Card: 123456******7890\nReport lost", "Report lost").replace(
         "Balance\nJun 8", "Balance\nCard: 123456******7890\nJun 8"
     )
@@ -157,14 +158,14 @@ def test_revolut_pdf_joins_a_row_split_by_a_page_break():
     assert corner_shop.raw["card"] == "123456******7890"
 
 
-def test_a_revolut_statement_in_another_currency_is_rejected():
+def test_a_revolut_statement_in_another_currency_is_rejected() -> None:
     with pytest.raises(ParseError) as error:
         parse_pdf_text(FIXTURE.replace("EUR Statement", "USD Statement"))
 
     assert str(error.value) == "Only Revolut's EUR Statements are supported."
 
 
-def test_revolut_pdf_keeps_a_non_revolut_fee_line_in_raw_without_a_fee_row():
+def test_revolut_pdf_keeps_a_non_revolut_fee_line_in_raw_without_a_fee_row() -> None:
     # An ATM operator's fee is already in the withdrawal's amount; Revolut prints it for information.
     text = replace(
         "To: Mercator Zalec, Zalec\n",
@@ -178,7 +179,7 @@ def test_revolut_pdf_keeps_a_non_revolut_fee_line_in_raw_without_a_fee_row():
     assert len(rows) == 8
 
 
-def test_revolut_pdf_skips_the_reverted_transactions_after_the_rows():
+def test_revolut_pdf_skips_the_reverted_transactions_after_the_rows() -> None:
     text = replace(
         "Zalec\nCard: 123456******7890\nReport lost or stolen card",
         "Zalec\nCard: 123456******7890\n"

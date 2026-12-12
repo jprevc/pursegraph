@@ -1,9 +1,11 @@
 import re
 
 import pytest
+from django.test import Client
 
 from ledger.models import Category
 from tests.conftest import (
+    Response,
     outcome_shown,
     page_text,
     review_queue_count,
@@ -15,7 +17,7 @@ from tests.test_import import upload
 pytestmark = pytest.mark.django_db
 
 
-def test_fee_transactions_are_categorized_as_bank_fees_at_import(logged_in_client):
+def test_fee_transactions_are_categorized_as_bank_fees_at_import(logged_in_client: Client) -> None:
     upload(logged_in_client)
 
     page = logged_in_client.get("/transactions/").content.decode()
@@ -25,7 +27,7 @@ def test_fee_transactions_are_categorized_as_bank_fees_at_import(logged_in_clien
     assert outcome_shown(page, "Corner Shop") == "Awaiting review"
 
 
-def test_inline_change_returns_the_updated_row_marked_manual(logged_in_client):
+def test_inline_change_returns_the_updated_row_marked_manual(logged_in_client: Client) -> None:
     upload(logged_in_client)
 
     response = logged_in_client.post(
@@ -43,7 +45,7 @@ def test_inline_change_returns_the_updated_row_marked_manual(logged_in_client):
     assert 'hx-swap-oob="outerHTML:.review-count"' in row
 
 
-def test_inline_change_without_htmx_goes_back_to_the_page(logged_in_client):
+def test_inline_change_without_htmx_goes_back_to_the_page(logged_in_client: Client) -> None:
     upload(logged_in_client)
 
     response = logged_in_client.post(
@@ -52,12 +54,12 @@ def test_inline_change_without_htmx_goes_back_to_the_page(logged_in_client):
     )
 
     assert response.status_code == 302
-    assert response.url == "/transactions/?q=Janez"
+    assert response["Location"] == "/transactions/?q=Janez"
     page = logged_in_client.get("/transactions/").content.decode()
     assert outcome_shown(page, "To Janez Kranjc") == "Transfer"
 
 
-def test_a_transfer_can_be_categorized_again(logged_in_client):
+def test_a_transfer_can_be_categorized_again(logged_in_client: Client) -> None:
     upload(logged_in_client)
     url = f"/transactions/{transaction_id('To Janez Kranjc')}/outcome/"
     logged_in_client.post(url, {"outcome": "transfer"})
@@ -68,7 +70,7 @@ def test_a_transfer_can_be_categorized_again(logged_in_client):
     assert outcome_shown(page, "To Janez Kranjc") == "Other → Payments to people"
 
 
-def test_changing_an_automatic_outcome_makes_it_manual(logged_in_client):
+def test_changing_an_automatic_outcome_makes_it_manual(logged_in_client: Client) -> None:
     upload(logged_in_client)
     page = logged_in_client.get("/transactions/").content.decode()
     assert ">by hand</span>" not in page
@@ -83,7 +85,7 @@ def test_changing_an_automatic_outcome_makes_it_manual(logged_in_client):
     assert page.count(">by hand</span>") == 1
 
 
-def test_an_unknown_outcome_is_refused(logged_in_client):
+def test_an_unknown_outcome_is_refused(logged_in_client: Client) -> None:
     upload(logged_in_client)
     url = f"/transactions/{transaction_id('Corner Shop')}/outcome/"
 
@@ -94,7 +96,7 @@ def test_an_unknown_outcome_is_refused(logged_in_client):
     assert outcome_shown(page, "Corner Shop") == "Awaiting review"
 
 
-def test_an_offsite_next_url_is_ignored(logged_in_client):
+def test_an_offsite_next_url_is_ignored(logged_in_client: Client) -> None:
     upload(logged_in_client)
 
     response = logged_in_client.post(
@@ -102,12 +104,12 @@ def test_an_offsite_next_url_is_ignored(logged_in_client):
         {"outcome": "transfer", "next": "https://evil.example/"},
     )
 
-    assert response.url == "/transactions/"
+    assert response["Location"] == "/transactions/"
 
 
 def test_fees_follow_the_bank_fees_subcategory_when_an_admin_renames_it(
-    logged_in_client, admin_client
-):
+    logged_in_client: Client, admin_client: Client
+) -> None:
     admin_client.post(
         f"/categories/{Category.objects.get(name='Finance').pk}/save/",
         {"name": "Money", f"sub-{subcategory_id('Finance', 'Bank fees')}": "Fees"},
@@ -119,7 +121,9 @@ def test_fees_follow_the_bank_fees_subcategory_when_an_admin_renames_it(
     assert outcome_shown(page, "Fee: Corner Shop") == "Money → Fees"
 
 
-def test_fees_wait_for_review_once_bank_fees_is_deleted(logged_in_client, admin_client):
+def test_fees_wait_for_review_once_bank_fees_is_deleted(
+    logged_in_client: Client, admin_client: Client
+) -> None:
     admin_client.post(f"/subcategories/{subcategory_id('Finance', 'Bank fees')}/delete/")
 
     upload(logged_in_client)
@@ -128,7 +132,9 @@ def test_fees_wait_for_review_once_bank_fees_is_deleted(logged_in_client, admin_
     assert outcome_shown(page, "Fee: Corner Shop") == "Awaiting review"
 
 
-def _bulk(client, descriptions, outcome, **extra):
+def _bulk(
+    client: Client, descriptions: list[str], outcome: int | str, **extra: str | int | list[int]
+) -> Response:
     return client.post(
         "/transactions/bulk/",
         {"transaction": [transaction_id(d) for d in descriptions], "outcome": outcome, **extra},
@@ -136,7 +142,9 @@ def _bulk(client, descriptions, outcome, **extra):
     )
 
 
-def test_bulk_change_sets_one_subcategory_on_every_selected_transaction(logged_in_client):
+def test_bulk_change_sets_one_subcategory_on_every_selected_transaction(
+    logged_in_client: Client,
+) -> None:
     upload(logged_in_client)
     groceries = subcategory_id("Food", "Groceries")
 
@@ -149,7 +157,7 @@ def test_bulk_change_sets_one_subcategory_on_every_selected_transaction(logged_i
     assert "data-bulk-undo" in page
 
 
-def test_bulk_change_skips_transfers_and_says_so(logged_in_client):
+def test_bulk_change_skips_transfers_and_says_so(logged_in_client: Client) -> None:
     upload(logged_in_client)
     logged_in_client.post(
         f"/transactions/{transaction_id('To Janez Kranjc')}/outcome/", {"outcome": "transfer"}
@@ -167,7 +175,7 @@ def test_bulk_change_skips_transfers_and_says_so(logged_in_client):
     assert "1 skipped" in page_text(page)
 
 
-def test_one_undo_restores_every_bulk_changed_transaction(logged_in_client):
+def test_one_undo_restores_every_bulk_changed_transaction(logged_in_client: Client) -> None:
     upload(logged_in_client)
     response = _bulk(
         logged_in_client, ["Corner Shop", "Fee: Corner Shop"], subcategory_id("Food", "Groceries")
@@ -184,8 +192,8 @@ def test_one_undo_restores_every_bulk_changed_transaction(logged_in_client):
 
 
 def test_bulk_change_with_nothing_selected_or_a_bad_subcategory_changes_nothing(
-    logged_in_client,
-):
+    logged_in_client: Client,
+) -> None:
     upload(logged_in_client)
 
     empty = _bulk(logged_in_client, [], subcategory_id("Food", "Groceries"))
@@ -197,7 +205,7 @@ def test_bulk_change_with_nothing_selected_or_a_bad_subcategory_changes_nothing(
     assert outcome_shown(page, "Corner Shop") == "Awaiting review"
 
 
-def test_transactions_have_checkboxes_but_drill_downs_do_not(logged_in_client):
+def test_transactions_have_checkboxes_but_drill_downs_do_not(logged_in_client: Client) -> None:
     upload(logged_in_client)
 
     page = logged_in_client.get("/transactions/").content.decode()
@@ -206,7 +214,7 @@ def test_transactions_have_checkboxes_but_drill_downs_do_not(logged_in_client):
     assert "data-select-all" in page
 
 
-def test_rows_outside_the_transactions_page_have_no_checkboxes(logged_in_client):
+def test_rows_outside_the_transactions_page_have_no_checkboxes(logged_in_client: Client) -> None:
     upload(logged_in_client)
 
     page = logged_in_client.get("/rules/new/").content.decode()
@@ -214,7 +222,7 @@ def test_rows_outside_the_transactions_page_have_no_checkboxes(logged_in_client)
     assert "data-select-row" not in page
 
 
-def test_bulk_change_ignores_look_alike_digits(logged_in_client):
+def test_bulk_change_ignores_look_alike_digits(logged_in_client: Client) -> None:
     upload(logged_in_client)
 
     response = logged_in_client.post(

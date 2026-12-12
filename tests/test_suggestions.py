@@ -1,4 +1,6 @@
 import json
+from collections.abc import Mapping
+from typing import Self
 
 import pytest
 from django.test import Client
@@ -6,6 +8,7 @@ from django.test import Client
 from ledger import api_tokens
 from ledger.models import Setting, Source, Subcategory, Transaction
 from tests.conftest import (
+    JsonObject,
     group_caption,
     outcome_shown,
     page_text,
@@ -24,19 +27,23 @@ class FakeCategorizer:
     a scripted (Category, Subcategory, confidence) per description, or None for no suggestion. It records every
     Transaction it was handed."""
 
-    def __init__(self, answers=None, default=("Other", "Miscellaneous", 0.5)):
+    def __init__(
+        self,
+        answers: Mapping[str, tuple[str, str, float] | None] | None = None,
+        default: tuple[str, str, float] = ("Other", "Miscellaneous", 0.5),
+    ) -> None:
         self.answers = answers or {}
         self.default = default
         self.client = Client(headers={"Authorization": f"Bearer {self.secret()}"})
-        self.fetched: list[dict] = []
-        self.subcategories: list[dict] = []
+        self.fetched: list[JsonObject] = []
+        self.subcategories: list[JsonObject] = []
 
     @staticmethod
-    def secret():
+    def secret() -> str:
         _token, secret = api_tokens.create("Fake Categorizer", None)
         return secret
 
-    def run(self):
+    def run(self) -> Self:
         waiting = self.client.get("/api/categorizer/v1/transactions/").json()
         self.subcategories = waiting["subcategories"]
         for transaction in waiting["transactions"]:
@@ -44,7 +51,7 @@ class FakeCategorizer:
             self.meanwhile(transaction)
             answer = self.answers.get(transaction["description"], self.default)
             if answer is None:
-                body = {"subcategory": None}
+                body: dict[str, int | float | None] = {"subcategory": None}
             else:
                 category, name, confidence = answer
                 body = {"subcategory": subcategory_id(category, name), "confidence": confidence}
@@ -56,22 +63,22 @@ class FakeCategorizer:
             assert sent.status_code == 200, sent.content
         return self
 
-    def meanwhile(self, transaction):
+    def meanwhile(self, transaction: JsonObject) -> None:
         """What happens between fetching `transaction` and sending its Suggestion."""
 
-    def asked(self):
+    def asked(self) -> list[str]:
         return [transaction["description"] for transaction in self.fetched]
 
 
-def transactions_page(client):
+def transactions_page(client: Client) -> str:
     return client.get("/transactions/").content.decode()
 
 
-def review_page(client):
+def review_page(client: Client) -> str:
     return client.get("/review/").content.decode()
 
 
-def test_a_confident_suggestion_is_accepted(logged_in_client):
+def test_a_confident_suggestion_is_accepted(logged_in_client: Client) -> None:
     upload(logged_in_client)
 
     FakeCategorizer({"Mercator Žalec": ("Food", "Groceries", 0.97)}).run()
@@ -84,7 +91,9 @@ def test_a_confident_suggestion_is_accepted(logged_in_client):
     assert ">Mercator Žalec<" not in review_page(logged_in_client)
 
 
-def test_a_suggestion_below_the_threshold_waits_preselected_in_the_review_queue(logged_in_client):
+def test_a_suggestion_below_the_threshold_waits_preselected_in_the_review_queue(
+    logged_in_client: Client,
+) -> None:
     upload(logged_in_client)
 
     FakeCategorizer({"Mercator Žalec": ("Food", "Groceries", 0.62)}).run()
@@ -99,7 +108,9 @@ def test_a_suggestion_below_the_threshold_waits_preselected_in_the_review_queue(
 
 
 @pytest.mark.parametrize(("confidence", "accepted"), [(0.90, True), (0.8999, False)])
-def test_the_default_threshold_is_090(logged_in_client, confidence, accepted):
+def test_the_default_threshold_is_090(
+    logged_in_client: Client, confidence: float, accepted: bool
+) -> None:
     upload(logged_in_client)
 
     FakeCategorizer({"Corner Shop": ("Food", "Groceries", confidence)}).run()
@@ -109,7 +120,7 @@ def test_the_default_threshold_is_090(logged_in_client, confidence, accepted):
     )
 
 
-def test_the_threshold_comes_from_the_settings(logged_in_client):
+def test_the_threshold_comes_from_the_settings(logged_in_client: Client) -> None:
     Setting.put(Setting.AUTO_ACCEPT_THRESHOLD, "0.50")
     upload(logged_in_client)
 
@@ -118,7 +129,9 @@ def test_the_threshold_comes_from_the_settings(logged_in_client):
     assert outcome_shown(transactions_page(logged_in_client), "Corner Shop") == "Food → Groceries"
 
 
-def test_only_unresolved_transactions_without_a_suggestion_are_asked_about(logged_in_client):
+def test_only_unresolved_transactions_without_a_suggestion_are_asked_about(
+    logged_in_client: Client,
+) -> None:
     make_rule(
         logged_in_client, subcategory_id("Food", "Groceries"), description_contains="mercator"
     )
@@ -136,12 +149,12 @@ def test_only_unresolved_transactions_without_a_suggestion_are_asked_about(logge
     assert again.asked() == []
 
 
-def test_a_decision_made_while_a_categorizer_was_asked_is_kept(logged_in_client):
+def test_a_decision_made_while_a_categorizer_was_asked_is_kept(logged_in_client: Client) -> None:
     upload(logged_in_client)
     corner_shop = transaction_id("Corner Shop")
 
     class DecidingMeanwhile(FakeCategorizer):
-        def meanwhile(self, transaction):
+        def meanwhile(self, transaction: JsonObject) -> None:
             if transaction["description"] == "Corner Shop":
                 logged_in_client.post(
                     f"/transactions/{corner_shop}/outcome/", {"outcome": "transfer"}
@@ -154,7 +167,7 @@ def test_a_decision_made_while_a_categorizer_was_asked_is_kept(logged_in_client)
     assert corner.suggested_subcategory is None
 
 
-def test_a_categorizer_is_told_what_each_transaction_is(logged_in_client):
+def test_a_categorizer_is_told_what_each_transaction_is(logged_in_client: Client) -> None:
     upload(logged_in_client)
 
     categorizer = FakeCategorizer().run()
@@ -167,7 +180,9 @@ def test_a_categorizer_is_told_what_each_transaction_is(logged_in_client):
     assert (refund["direction"], refund["amount"]) == ("in", "25.00")
 
 
-def test_examples_are_the_latest_manual_outcome_of_each_other_merchant(logged_in_client):
+def test_examples_are_the_latest_manual_outcome_of_each_other_merchant(
+    logged_in_client: Client,
+) -> None:
     groceries = Subcategory.objects.get(name="Groceries")
     restaurants = Subcategory.objects.get(name="Restaurants & cafés")
     older = make_transaction("Spar", subcategory=restaurants, source=Source.MANUAL)
@@ -184,7 +199,9 @@ def test_examples_are_the_latest_manual_outcome_of_each_other_merchant(logged_in
     ]
 
 
-def test_no_suggestion_leaves_that_transaction_to_review_and_goes_on(logged_in_client):
+def test_no_suggestion_leaves_that_transaction_to_review_and_goes_on(
+    logged_in_client: Client,
+) -> None:
     upload(logged_in_client)
 
     first = FakeCategorizer({"Hiša kave": None}).run()
@@ -195,7 +212,7 @@ def test_no_suggestion_leaves_that_transaction_to_review_and_goes_on(logged_in_c
     assert group_caption(review_page(logged_in_client), "Hiša kave") == "No suggestion"
 
 
-def test_a_merchant_counts_once_whatever_its_case(logged_in_client):
+def test_a_merchant_counts_once_whatever_its_case(logged_in_client: Client) -> None:
     groceries = Subcategory.objects.get(name="Groceries")
     make_transaction("SPAR", subcategory=groceries, source=Source.MANUAL)
     make_transaction("Spar", subcategory=groceries, source=Source.MANUAL)
@@ -204,7 +221,7 @@ def test_a_merchant_counts_once_whatever_its_case(logged_in_client):
     assert len(transaction["examples"]) == 1
 
 
-def test_deleting_a_suggested_subcategory_asks_again(admin_client):
+def test_deleting_a_suggested_subcategory_asks_again(admin_client: Client) -> None:
     make_transaction("Hiša kave")
     FakeCategorizer({"Hiša kave": ("Food", "Restaurants & cafés", 0.5)}).run()
 
@@ -214,7 +231,9 @@ def test_deleting_a_suggested_subcategory_asks_again(admin_client):
     assert again.asked() == ["Hiša kave"]
 
 
-def test_the_import_summary_counts_what_waits_for_suggestions_or_review(logged_in_client):
+def test_the_import_summary_counts_what_waits_for_suggestions_or_review(
+    logged_in_client: Client,
+) -> None:
     make_rule(
         logged_in_client, subcategory_id("Food", "Groceries"), description_contains="mercator"
     )

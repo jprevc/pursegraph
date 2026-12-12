@@ -1,18 +1,23 @@
 import re
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client
 
-from tests.conftest import (
+from ledger.models import Account
+from members.models import Member
+
+from .conftest import (
+    EUR,
+    Response,
     assert_nothing_stored,
     board_row,
     make_account,
     page_text,
     transaction_rows,
 )
-
-from .conftest import EUR
 
 pytestmark = pytest.mark.django_db
 
@@ -21,16 +26,21 @@ IBAN = "SI56340001234567864"
 
 
 @pytest.fixture(autouse=True)
-def pdf_text(monkeypatch):
+def pdf_text(monkeypatch: pytest.MonkeyPatch) -> None:
     """The uploaded "PDF" is the fixture's extracted text itself."""
     monkeypatch.setattr("ledger.parsers.pdf_text.extract_text", lambda content: content.decode())
 
 
-def upload(client, text=FIXTURE, filename="izpisek-2026-09.pdf", **data):
+def upload(
+    client: Client,
+    text: str = FIXTURE,
+    filename: str = "izpisek-2026-09.pdf",
+    **data: str | int | list[int],
+) -> Response:
     return client.post("/import/", {"file": SimpleUploadedFile(filename, text.encode()), **data})
 
 
-def choose(client, response, **data):
+def choose(client: Client, response: Response, **data: str | int | list[int]) -> Response:
     """Post the Account step that `response` shows, carrying its pending file along."""
     hidden = dict(
         re.findall(
@@ -41,11 +51,13 @@ def choose(client, response, **data):
     return client.post("/import/", {**hidden, **data})
 
 
-def make_sparkasse(name, owner, ibans=()):
+def make_sparkasse(name: str, owner: Member, ibans: Sequence[str] = ()) -> Account:
     return make_account(name, "sparkasse_si", owner, ibans)
 
 
-def test_an_unknown_iban_asks_for_the_account_with_a_new_one_preselected(logged_in_client):
+def test_an_unknown_iban_asks_for_the_account_with_a_new_one_preselected(
+    logged_in_client: Client,
+) -> None:
     response = upload(logged_in_client)
 
     page = response.content.decode()
@@ -57,7 +69,9 @@ def test_an_unknown_iban_asks_for_the_account_with_a_new_one_preselected(logged_
     assert "No Transactions yet" in logged_in_client.get("/transactions/").content.decode()
 
 
-def test_creating_the_account_for_an_unknown_iban_imports_the_statement(logged_in_client):
+def test_creating_the_account_for_an_unknown_iban_imports_the_statement(
+    logged_in_client: Client,
+) -> None:
     response = choose(
         logged_in_client,
         upload(logged_in_client),
@@ -76,7 +90,7 @@ def test_creating_the_account_for_an_unknown_iban_imports_the_statement(logged_i
     )
 
 
-def october(text=FIXTURE):
+def october(text: str = FIXTURE) -> str:
     """A later Statement of the same Account: a different file with the same IBAN.
 
     Its period leaves a gap after September's, so its (unchanged) balances needn't continue September's.
@@ -86,7 +100,9 @@ def october(text=FIXTURE):
     )
 
 
-def test_a_known_iban_imports_straight_into_its_account(logged_in_client, member):
+def test_a_known_iban_imports_straight_into_its_account(
+    logged_in_client: Client, member: Member
+) -> None:
     make_sparkasse("Joint Sparkasse", member, ibans=[IBAN])
     make_sparkasse("Bor's Sparkasse", member, ibans=["SI56020100001234582"])
 
@@ -100,8 +116,8 @@ def test_a_known_iban_imports_straight_into_its_account(logged_in_client, member
 
 
 def test_picking_an_existing_account_for_an_unknown_iban_adds_the_iban_to_it(
-    logged_in_client, member
-):
+    logged_in_client: Client, member: Member
+) -> None:
     make_account("Ana's Revolut", "revolut", member)
     account = make_sparkasse("Joint Sparkasse", member, ibans=["SI56020100001234582"])
     step = upload(logged_in_client)
@@ -121,7 +137,9 @@ def test_picking_an_existing_account_for_an_unknown_iban_adds_the_iban_to_it(
     assert "New: 1–31 Dec 2026" in board_row(later, "Joint Sparkasse")
 
 
-def test_a_statement_of_a_known_iban_cant_go_into_another_account(logged_in_client, member):
+def test_a_statement_of_a_known_iban_cant_go_into_another_account(
+    logged_in_client: Client, member: Member
+) -> None:
     other = make_sparkasse("Bor's Sparkasse", member)
     step = choose(
         logged_in_client,
@@ -142,7 +160,9 @@ def test_a_statement_of_a_known_iban_cant_go_into_another_account(logged_in_clie
     )
 
 
-def test_two_identical_rows_on_one_statement_are_both_imported(logged_in_client, member):
+def test_two_identical_rows_on_one_statement_are_both_imported(
+    logged_in_client: Client, member: Member
+) -> None:
     make_sparkasse("Ana's Sparkasse", member, ibans=[IBAN])
 
     upload(logged_in_client)
@@ -154,8 +174,8 @@ def test_two_identical_rows_on_one_statement_are_both_imported(logged_in_client,
 
 
 def test_rows_that_dont_match_the_printed_totals_are_rejected_with_a_diagnosis(
-    logged_in_client, statement_files
-):
+    logged_in_client: Client, statement_files: Path
+) -> None:
     # The rows still add up to the closing balance, but one interest row too many is printed.
     text = FIXTURE.replace("1.842,85 10 1.250,02 2 3.729,07", "1.842,85 10 1.250,02 3 3.729,07")
 
@@ -174,7 +194,9 @@ def test_rows_that_dont_match_the_printed_totals_are_rejected_with_a_diagnosis(
     assert_nothing_stored(logged_in_client, statement_files)
 
 
-def test_statement_whose_balances_dont_add_up_is_rejected(logged_in_client, statement_files):
+def test_statement_whose_balances_dont_add_up_is_rejected(
+    logged_in_client: Client, statement_files: Path
+) -> None:
     text = FIXTURE.replace("EUR 4.321,90 1.842,85", "EUR 4.320,90 1.842,85")  # the opening balance
 
     page = upload(logged_in_client, text).content.decode()
@@ -185,7 +207,9 @@ def test_statement_whose_balances_dont_add_up_is_rejected(logged_in_client, stat
     assert_nothing_stored(logged_in_client, statement_files)
 
 
-def test_statement_with_an_unsupported_row_is_rejected(logged_in_client, statement_files):
+def test_statement_with_an_unsupported_row_is_rejected(
+    logged_in_client: Client, statement_files: Path
+) -> None:
     text = FIXTURE.replace("02.09.2026 SI56020100001234582 Flik plačilo", "02.09.2026 Flik plačilo")
 
     page = upload(logged_in_client, text).content.decode()
@@ -195,7 +219,9 @@ def test_statement_with_an_unsupported_row_is_rejected(logged_in_client, stateme
     assert_nothing_stored(logged_in_client, statement_files)
 
 
-def test_a_file_that_is_not_a_pdf_is_rejected(logged_in_client, statement_files, monkeypatch):
+def test_a_file_that_is_not_a_pdf_is_rejected(
+    logged_in_client: Client, statement_files: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.undo()  # the real PDF-to-text adapter
 
     page = upload(logged_in_client, "not a PDF at all").content.decode()
@@ -204,7 +230,7 @@ def test_a_file_that_is_not_a_pdf_is_rejected(logged_in_client, statement_files,
     assert_nothing_stored(logged_in_client, statement_files)
 
 
-def test_a_tampered_pending_file_is_asked_for_again(logged_in_client):
+def test_a_tampered_pending_file_is_asked_for_again(logged_in_client: Client) -> None:
     response = logged_in_client.post(
         "/import/", {"content": "not base64!", "filename": "x.pdf", "account": "new"}
     )
@@ -216,7 +242,9 @@ N26 = (Path(__file__).parent / "fixtures" / "n26.txt").read_text()
 N26_IBAN = "DE89370400440532013000"
 
 
-def test_an_n26_statement_imports_into_the_account_of_its_iban(logged_in_client, member):
+def test_an_n26_statement_imports_into_the_account_of_its_iban(
+    logged_in_client: Client, member: Member
+) -> None:
     make_account("Ana's N26", "n26", member, ibans=[N26_IBAN])
 
     response = upload(logged_in_client, N26, filename="statement-2026-09.pdf")
@@ -228,7 +256,7 @@ def test_an_n26_statement_imports_into_the_account_of_its_iban(logged_in_client,
     assert "EasyPark SI" in page
 
 
-def test_an_n26_statement_of_an_unknown_iban_asks_for_the_account(logged_in_client):
+def test_an_n26_statement_of_an_unknown_iban_asks_for_the_account(logged_in_client: Client) -> None:
     page = upload(logged_in_client, N26, filename="statement-2026-09.pdf").content.decode()
 
     assert "Choose the Account" in page
@@ -237,8 +265,8 @@ def test_an_n26_statement_of_an_unknown_iban_asks_for_the_account(logged_in_clie
 
 
 def test_n26_rows_that_dont_match_the_printed_totals_are_rejected(
-    logged_in_client, statement_files
-):
+    logged_in_client: Client, statement_files: Path
+) -> None:
     # The balances still add up, but the printed money in and out are both 1,00 more.
     text = N26.replace("Outgoing transactions -1.077,73€", "Outgoing transactions -1.078,73€")
     text = text.replace("Incoming transactions +1.250,00€", "Incoming transactions +1.251,00€")
@@ -258,8 +286,8 @@ OTP_IBAN = "SI56040010012345664"
 
 
 def test_an_otp_statement_imports_into_the_account_of_its_iban(
-    logged_in_client, member, otp_pdf_text
-):
+    logged_in_client: Client, member: Member, otp_pdf_text: None
+) -> None:
     make_account("Ana's OTP", "otp_si", member, ibans=[OTP_IBAN])
 
     response = upload(logged_in_client, OTP, filename="izpisek_20260831.pdf")
@@ -275,7 +303,9 @@ def test_an_otp_statement_imports_into_the_account_of_its_iban(
     ) in transaction_rows(page)
 
 
-def test_an_otp_statement_of_an_unknown_iban_asks_for_the_account(logged_in_client, otp_pdf_text):
+def test_an_otp_statement_of_an_unknown_iban_asks_for_the_account(
+    logged_in_client: Client, otp_pdf_text: None
+) -> None:
     page = upload(logged_in_client, OTP, filename="izpisek_20260831.pdf").content.decode()
 
     assert "Choose the Account" in page

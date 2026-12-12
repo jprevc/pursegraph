@@ -4,11 +4,20 @@ from decimal import Decimal
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.test import Client
 from django.utils import timezone
 
 from ledger import api_tokens, suggestions
 from ledger.models import Account, Setting, Source, Statement, Subcategory, Transaction
-from tests.conftest import group_caption, page_text, subcategory_id, transaction_id
+from members.models import Member
+from tests.conftest import (
+    JsonObject,
+    Response,
+    group_caption,
+    page_text,
+    subcategory_id,
+    transaction_id,
+)
 from tests.test_categorizer_api import WAITING, create_token
 from tests.test_rules import make_transaction
 from tests.test_suggestions import FakeCategorizer
@@ -22,29 +31,29 @@ ANSWERS = {
 }
 
 
-def suggest(*descriptions):
+def suggest(*descriptions: str) -> None:
     for description in descriptions:
         make_transaction(description)
     FakeCategorizer(ANSWERS).run()
 
 
-def settings_page(client):
+def settings_page(client: Client) -> str:
     return client.get("/suggestions/", follow=True).content.decode()
 
 
-def lower_threshold(client, threshold):
+def lower_threshold(client: Client, threshold: int | str) -> str:
     """Saves a lower threshold and returns the page it leads to, with any offer."""
     return client.post("/suggestions/", {"threshold": threshold}, follow=True).content.decode()
 
 
-def accept_offer(client, page):
+def accept_offer(client: Client, page: str) -> Response:
     """Accepts the offer on `page`, as its button would."""
     return client.post(
         "/suggestions/accept/", {"accept": re.findall(r'name="accept" value="(\d+)"', page)}
     )
 
 
-def test_an_admin_edits_the_threshold(admin_client):
+def test_an_admin_edits_the_threshold(admin_client: Client) -> None:
     assert 'name="threshold" value="90"' in settings_page(admin_client)
 
     response = admin_client.post("/suggestions/", {"threshold": "80"})
@@ -55,14 +64,16 @@ def test_an_admin_edits_the_threshold(admin_client):
 
 
 @pytest.mark.parametrize("threshold", ["105", "45", "72", "high", ""])
-def test_the_threshold_is_a_percentage_in_steps_of_5(admin_client, threshold):
+def test_the_threshold_is_a_percentage_in_steps_of_5(admin_client: Client, threshold: int) -> None:
     response = admin_client.post("/suggestions/", {"threshold": threshold})
 
     assert response.status_code == 200
     assert Setting.get(Setting.AUTO_ACCEPT_THRESHOLD) == "0.90"
 
 
-def test_lowering_the_threshold_offers_the_suggestions_that_now_clear_it(admin_client):
+def test_lowering_the_threshold_offers_the_suggestions_that_now_clear_it(
+    admin_client: Client,
+) -> None:
     suggest("Corner Shop", "Hiša kave", "Čevljar")
 
     page = lower_threshold(admin_client, "70")
@@ -91,7 +102,7 @@ def test_lowering_the_threshold_offers_the_suggestions_that_now_clear_it(admin_c
     assert "now at least" not in settings_page(admin_client)
 
 
-def test_the_offer_comes_only_with_lowering(admin_client):
+def test_the_offer_comes_only_with_lowering(admin_client: Client) -> None:
     Setting.put(Setting.AUTO_ACCEPT_THRESHOLD, "0.95")
     suggest("Corner Shop")
     Setting.put(Setting.AUTO_ACCEPT_THRESHOLD, "0.70")
@@ -102,7 +113,7 @@ def test_the_offer_comes_only_with_lowering(admin_client):
     assert "now at least" in lower_threshold(admin_client, "60")
 
 
-def test_accepting_takes_only_the_transactions_offered(admin_client):
+def test_accepting_takes_only_the_transactions_offered(admin_client: Client) -> None:
     suggest("Corner Shop", "Hiša kave")
     page = lower_threshold(admin_client, "80")
     lower_threshold(admin_client, "70")  # in another tab
@@ -113,7 +124,7 @@ def test_accepting_takes_only_the_transactions_offered(admin_client):
     assert Transaction.objects.get(description="Hiša kave").is_unresolved
 
 
-def test_accepting_respects_a_threshold_raised_meanwhile(admin_client):
+def test_accepting_respects_a_threshold_raised_meanwhile(admin_client: Client) -> None:
     suggest("Corner Shop", "Hiša kave")
     page = lower_threshold(admin_client, "70")
     Setting.put(Setting.AUTO_ACCEPT_THRESHOLD, "0.80")
@@ -124,7 +135,7 @@ def test_accepting_respects_a_threshold_raised_meanwhile(admin_client):
     assert Transaction.objects.get(description="Hiša kave").is_unresolved
 
 
-def test_declining_the_offer_leaves_the_review_queue_as_it_is(admin_client):
+def test_declining_the_offer_leaves_the_review_queue_as_it_is(admin_client: Client) -> None:
     suggest("Corner Shop")
 
     admin_client.post("/suggestions/", {"threshold": "70"})
@@ -134,7 +145,9 @@ def test_declining_the_offer_leaves_the_review_queue_as_it_is(admin_client):
     assert group_caption(review, "Corner Shop").startswith("Food › Groceries ·")
 
 
-def test_accepting_leaves_transactions_decided_meanwhile_alone(admin_client, logged_in_client):
+def test_accepting_leaves_transactions_decided_meanwhile_alone(
+    admin_client: Client, logged_in_client: Client
+) -> None:
     suggest("Corner Shop")
     page = lower_threshold(admin_client, "70")
     logged_in_client.post(
@@ -147,7 +160,7 @@ def test_accepting_leaves_transactions_decided_meanwhile_alone(admin_client, log
     assert (corner.is_transfer, corner.source) == (True, Source.MANUAL)
 
 
-def test_raising_the_threshold_keeps_existing_categorizer_outcomes(admin_client):
+def test_raising_the_threshold_keeps_existing_categorizer_outcomes(admin_client: Client) -> None:
     Setting.put(Setting.AUTO_ACCEPT_THRESHOLD, "0.80")
     suggest("Corner Shop")
 
@@ -160,7 +173,7 @@ def test_raising_the_threshold_keeps_existing_categorizer_outcomes(admin_client)
     )
 
 
-def test_re_suggesting_asks_again_about_the_queued_transactions_only(admin_client):
+def test_re_suggesting_asks_again_about_the_queued_transactions_only(admin_client: Client) -> None:
     Setting.put(Setting.AUTO_ACCEPT_THRESHOLD, "0.80")
     suggest("Corner Shop", "Hiša kave", "Čevljar")
 
@@ -178,7 +191,9 @@ def test_re_suggesting_asks_again_about_the_queued_transactions_only(admin_clien
     )
 
 
-def test_re_suggesting_also_asks_again_after_no_suggestion(admin_client, connected):
+def test_re_suggesting_also_asks_again_after_no_suggestion(
+    admin_client: Client, connected: None
+) -> None:
     make_transaction("Hiša kave")
     Transaction.objects.update(confidence=0)
 
@@ -188,7 +203,7 @@ def test_re_suggesting_also_asks_again_after_no_suggestion(admin_client, connect
     assert again.asked() == ["Hiša kave"]
 
 
-def test_non_admins_are_forbidden(logged_in_client):
+def test_non_admins_are_forbidden(logged_in_client: Client) -> None:
     suggest("Corner Shop")
 
     for url, data in [
@@ -205,17 +220,21 @@ def test_non_admins_are_forbidden(logged_in_client):
     assert corner.confidence is not None
 
 
-def test_only_admins_see_the_suggestions_link(logged_in_client, admin_client, household):
+def test_only_admins_see_the_suggestions_link(
+    logged_in_client: Client, admin_client: Client, household: dict[str, Member]
+) -> None:
     assert b'href="/suggestions/"' in admin_client.get("/").content
     assert b'href="/suggestions/"' not in logged_in_client.get("/").content
 
 
-def test_raising_the_threshold_after_a_fetch_applies_to_its_suggestions(admin_client):
+def test_raising_the_threshold_after_a_fetch_applies_to_its_suggestions(
+    admin_client: Client,
+) -> None:
     for description in ("Corner Shop", "Hiša kave"):
         make_transaction(description)
 
     class RaisedMeanwhile(FakeCategorizer):
-        def meanwhile(self, transaction):
+        def meanwhile(self, transaction: JsonObject) -> None:
             if transaction["description"] == "Corner Shop":
                 admin_client.post("/suggestions/", {"threshold": "100"})
 
@@ -224,7 +243,9 @@ def test_raising_the_threshold_after_a_fetch_applies_to_its_suggestions(admin_cl
     assert Transaction.objects.unresolved().count() == 2
 
 
-def test_a_categorizer_outcome_in_a_deleted_subcategory_moves_to_the_catch_all(admin_client):
+def test_a_categorizer_outcome_in_a_deleted_subcategory_moves_to_the_catch_all(
+    admin_client: Client,
+) -> None:
     suggest("Hiša kave")
     Transaction.objects.filter(description="Hiša kave").update(
         subcategory=subcategory_id("Food", "Restaurants & cafés"), source=Source.CATEGORIZER
@@ -241,12 +262,12 @@ def test_a_categorizer_outcome_in_a_deleted_subcategory_moves_to_the_catch_all(a
 
 
 @pytest.fixture
-def at_1402(monkeypatch):
+def at_1402(monkeypatch: pytest.MonkeyPatch) -> None:
     """The clock at 14:02 in Ljubljana on 27 October 2026."""
     monkeypatch.setattr(timezone, "now", lambda: datetime(2026, 10, 27, 13, 2, tzinfo=UTC))
 
 
-def strip(client):
+def strip(client: Client) -> str:
     """The status strip's text."""
     page = settings_page(client)
     return page_text(
@@ -256,7 +277,7 @@ def strip(client):
     )
 
 
-def on_a_statement_imported(when, *descriptions):
+def on_a_statement_imported(when: datetime, *descriptions: str) -> None:
     """Puts the Transactions described on a Statement imported at `when`."""
     statement = Statement.objects.create(
         account=Account.objects.get(),
@@ -273,7 +294,9 @@ def on_a_statement_imported(when, *descriptions):
     statement.transactions.add(*Transaction.objects.filter(description__in=descriptions))
 
 
-def test_the_strip_says_how_long_the_oldest_transaction_has_waited(admin_client, at_1402):
+def test_the_strip_says_how_long_the_oldest_transaction_has_waited(
+    admin_client: Client, at_1402: None
+) -> None:
     for description in ("Corner Shop", "Hiša kave", "Kiosk"):
         make_transaction(description)
     on_a_statement_imported(datetime(2026, 10, 25, 8, 30, tzinfo=UTC), "Corner Shop")
@@ -284,13 +307,13 @@ def test_the_strip_says_how_long_the_oldest_transaction_has_waited(admin_client,
     assert strip(admin_client).startswith("Waiting for a suggestion 2 since 25 Oct 2026 09:30")
 
 
-def test_with_nothing_waiting_the_strip_says_so(admin_client):
+def test_with_nothing_waiting_the_strip_says_so(admin_client: Client) -> None:
     assert strip(admin_client).startswith("Waiting for a suggestion 0 nothing waits")
 
 
 def test_the_strip_says_when_the_last_suggestion_arrived_and_from_which_token(
-    admin_client, client, at_1402
-):
+    admin_client: Client, client: Client, at_1402: None
+) -> None:
     assert "Last suggestion none yet" in strip(admin_client)
     make_transaction("Corner Shop")
     secret = create_token(admin_client, "Qwen on the NAS")
@@ -307,7 +330,9 @@ def test_the_strip_says_when_the_last_suggestion_arrived_and_from_which_token(
     assert "Check now" not in settings_page(admin_client)
 
 
-def test_the_strip_counts_by_when_the_categorizer_answered_not_the_date(admin_client, at_1402):
+def test_the_strip_counts_by_when_the_categorizer_answered_not_the_date(
+    admin_client: Client, at_1402: None
+) -> None:
     suggestions.set_threshold(Decimal("0.8"))
     for description in ("Corner Shop", "Hiša kave", "Čevljar"):
         make_transaction(description)  # dated June, an earlier month
@@ -320,8 +345,8 @@ def test_the_strip_counts_by_when_the_categorizer_answered_not_the_date(admin_cl
 
 
 def test_a_categorizer_outcome_counts_as_auto_accepted_and_a_members_acceptance_does_not(
-    admin_client, at_1402
-):
+    admin_client: Client, at_1402: None
+) -> None:
     suggestions.set_threshold(Decimal("0.8"))
     suggest("Corner Shop", "Čevljar")
     Transaction.objects.update(date=date(2026, 9, 5))
@@ -336,7 +361,9 @@ def test_a_categorizer_outcome_counts_as_auto_accepted_and_a_members_acceptance_
     assert "Suggested this month 2 Auto-accepted this month 1" in text
 
 
-def test_no_suggestion_answers_and_old_timestamps_count_in_neither(admin_client, at_1402):
+def test_no_suggestion_answers_and_old_timestamps_count_in_neither(
+    admin_client: Client, at_1402: None
+) -> None:
     make_transaction("Kiosk")
     FakeCategorizer({"Kiosk": None}).run()  # answers "no suggestion"
     make_transaction("Bakery")
@@ -353,7 +380,7 @@ def test_no_suggestion_answers_and_old_timestamps_count_in_neither(admin_client,
     assert "Suggested this month 1 Auto-accepted this month 0" in text
 
 
-def test_the_chart_lists_how_sure_the_queued_suggestions_are(admin_client):
+def test_the_chart_lists_how_sure_the_queued_suggestions_are(admin_client: Client) -> None:
     suggest("Corner Shop", "Hiša kave", "Čevljar")
 
     page = settings_page(admin_client)
@@ -365,7 +392,7 @@ def test_the_chart_lists_how_sure_the_queued_suggestions_are(admin_client):
     assert "Auto-accept · 90 %" in page_text(page)
 
 
-def test_ask_again_is_confirmed_inline(admin_client):
+def test_ask_again_is_confirmed_inline(admin_client: Client) -> None:
     suggest("Corner Shop", "Hiša kave")
 
     page = page_text(settings_page(admin_client))
@@ -381,19 +408,19 @@ def test_ask_again_is_confirmed_inline(admin_client):
     assert Transaction.objects.filter(confidence__isnull=False).count() == 2
 
 
-def ask_again_card(client):
+def ask_again_card(client: Client) -> str:
     """The Ask again card's HTML on the Suggestions page."""
     page = settings_page(client)
     start = page.index('class="panel suggestions-again"')
     return page[start : page.index("</section>", start)]
 
 
-def revoke_every_token():
+def revoke_every_token() -> None:
     for token in api_tokens.active():
         api_tokens.revoke(token.pk)
 
 
-def is_disabled(card):
+def is_disabled(card: str) -> bool:
     """Whether the card's Ask again is a disabled button, labelled without a count, tied to its reason."""
     return bool(
         re.search(
@@ -403,7 +430,9 @@ def is_disabled(card):
     )
 
 
-def test_with_no_categorizer_connected_ask_again_is_disabled_even_with_suggestions(admin_client):
+def test_with_no_categorizer_connected_ask_again_is_disabled_even_with_suggestions(
+    admin_client: Client,
+) -> None:
     suggest("Corner Shop", "Hiša kave")
     revoke_every_token()
 
@@ -418,7 +447,7 @@ def test_with_no_categorizer_connected_ask_again_is_disabled_even_with_suggestio
     assert 'href="/api-and-webhooks/"' in card
 
 
-def test_with_no_categorizer_connected_asking_again_clears_nothing(admin_client):
+def test_with_no_categorizer_connected_asking_again_clears_nothing(admin_client: Client) -> None:
     suggest("Corner Shop", "Hiša kave")
     revoke_every_token()
 
@@ -431,7 +460,9 @@ def test_with_no_categorizer_connected_asking_again_clears_nothing(admin_client)
     assert Transaction.objects.filter(confidence__isnull=False).count() == 2
 
 
-def test_with_the_review_queue_empty_ask_again_is_disabled(admin_client, connected):
+def test_with_the_review_queue_empty_ask_again_is_disabled(
+    admin_client: Client, connected: None
+) -> None:
     card = ask_again_card(admin_client)
 
     assert is_disabled(card)
@@ -449,8 +480,8 @@ def test_with_the_review_queue_empty_ask_again_is_disabled(admin_client, connect
     ],
 )
 def test_with_no_suggestion_in_the_review_queue_yet_ask_again_is_disabled(
-    admin_client, connected, descriptions, reason
-):
+    admin_client: Client, connected: None, descriptions: list[str], reason: str
+) -> None:
     for description in descriptions:
         make_transaction(description)
 
@@ -460,7 +491,7 @@ def test_with_no_suggestion_in_the_review_queue_yet_ask_again_is_disabled(
     assert reason in page_text(card)
 
 
-def test_ask_again_says_when_to_use_it(admin_client):
+def test_ask_again_says_when_to_use_it(admin_client: Client) -> None:
     assert (
         "Changed a Categorizer's model or prompt? Ask again throws away the suggestions waiting in the Review "
         "queue, and the Categorizers suggest those Transactions afresh. Transactions already categorized aren't "

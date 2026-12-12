@@ -3,21 +3,33 @@ import re
 from decimal import Decimal
 
 import pytest
+from django.test import Client
 
 from ledger.models import Account, Category, Rule, Source, Transaction
-from tests.conftest import make_account, outcome_shown, page_text, subcategory_id, transaction_id
+from members.models import Member
+from tests.conftest import (
+    Params,
+    Response,
+    make_account,
+    outcome_shown,
+    page_text,
+    subcategory_id,
+    transaction_id,
+)
 from tests.test_import import upload
 
 pytestmark = pytest.mark.django_db
 
 
-def make_rule(client, outcome, **conditions):
+def make_rule(client: Client, outcome: int | str, **conditions: str | int | list[int]) -> Response:
     """Creates a Rule through the Rules page and returns the response."""
     data = {"description_contains": "", "counterparty_iban": "", "direction": "", "account": ""}
     return client.post("/rules/new/", {**data, **conditions, "outcome": outcome})
 
 
-def apply_rule(client, rule, follow=False, **posted):
+def apply_rule(
+    client: Client, rule: Rule, follow: bool = False, **posted: str | int | list[int]
+) -> Response:
     """Saves `rule` again on its Rule page with "Save and change N", which applies it to the existing Transactions."""
     data = {
         "description_contains": rule.description_contains,
@@ -30,21 +42,23 @@ def apply_rule(client, rule, follow=False, **posted):
     return client.post(f"/rules/{rule.pk}/edit/", {**data, **posted}, follow=follow)
 
 
-def rule_order(client):
+def rule_order(client: Client) -> list[str]:
     """The Rules page's Rules, top first, by their description-contains condition."""
     page = client.get("/rules/").content.decode()
     return re.findall(r'<span class="r-name">“([^<]*)”</span>', page)
 
 
-def rule_id(description_contains):
+def rule_id(description_contains: str) -> int:
     return Rule.objects.get(description_contains=description_contains).pk
 
 
-def groceries():
+def groceries() -> int:
     return subcategory_id("Food", "Groceries")
 
 
-def make_transaction(description, amount="-10.00", *, counterparty_iban="", **outcome):
+def make_transaction(
+    description: str, amount: str = "-10.00", *, counterparty_iban: str = "", **outcome: object
+) -> Transaction:
     account = Account.objects.first() or make_account("Cash", "other")
     return Transaction.objects.create(
         account=account,
@@ -56,7 +70,7 @@ def make_transaction(description, amount="-10.00", *, counterparty_iban="", **ou
     )
 
 
-def test_rules_categorize_matching_rows_at_import(logged_in_client):
+def test_rules_categorize_matching_rows_at_import(logged_in_client: Client) -> None:
     make_rule(logged_in_client, groceries(), description_contains="mercator")
 
     summary = upload(logged_in_client).content.decode()
@@ -69,7 +83,7 @@ def test_rules_categorize_matching_rows_at_import(logged_in_client):
     assert mercator.rule_id == rule_id("mercator")
 
 
-def test_description_contains_ignores_case_and_accents(logged_in_client):
+def test_description_contains_ignores_case_and_accents(logged_in_client: Client) -> None:
     make_rule(logged_in_client, groceries(), description_contains="MERCATOR ZALEC")
     make_rule(logged_in_client, subcategory_id("Leisure", "Other"), description_contains="hisa")
 
@@ -81,7 +95,7 @@ def test_description_contains_ignores_case_and_accents(logged_in_client):
     assert outcome_shown(page, "Hiša kave") == "Leisure → Other"
 
 
-def test_the_first_matching_rule_wins(logged_in_client):
+def test_the_first_matching_rule_wins(logged_in_client: Client) -> None:
     make_rule(logged_in_client, groceries(), description_contains="corner")
     make_rule(logged_in_client, "transfer", description_contains="shop")  # goes to the top
 
@@ -91,7 +105,7 @@ def test_the_first_matching_rule_wins(logged_in_client):
     assert outcome_shown(page, "Corner Shop") == "Transfer"
 
 
-def test_reordering_changes_which_rule_wins(logged_in_client):
+def test_reordering_changes_which_rule_wins(logged_in_client: Client) -> None:
     make_rule(logged_in_client, groceries(), description_contains="corner")
     make_rule(logged_in_client, "transfer", description_contains="shop")
     assert rule_order(logged_in_client) == ["shop", "corner"]
@@ -107,7 +121,7 @@ def test_reordering_changes_which_rule_wins(logged_in_client):
     assert outcome_shown(page, "Corner Shop") == "Food → Groceries"
 
 
-def test_moving_a_rule_down_without_dragging(logged_in_client):
+def test_moving_a_rule_down_without_dragging(logged_in_client: Client) -> None:
     make_rule(logged_in_client, groceries(), description_contains="corner")
     make_rule(logged_in_client, "transfer", description_contains="shop")
 
@@ -116,7 +130,7 @@ def test_moving_a_rule_down_without_dragging(logged_in_client):
     assert rule_order(logged_in_client) == ["corner", "shop"]
 
 
-def test_every_condition_must_hold(logged_in_client, member):
+def test_every_condition_must_hold(logged_in_client: Client, member: Member) -> None:
     other = make_account("Other Revolut", "revolut", member)
     make_rule(logged_in_client, groceries(), description_contains="o", direction="in")
     make_rule(logged_in_client, "transfer", description_contains="o", account=other.pk)
@@ -128,7 +142,7 @@ def test_every_condition_must_hold(logged_in_client, member):
     assert outcome_shown(page, "Corner Shop") == "Awaiting review"  # out, and another Account
 
 
-def test_rules_leave_parser_outcomes_alone_at_import(logged_in_client):
+def test_rules_leave_parser_outcomes_alone_at_import(logged_in_client: Client) -> None:
     make_rule(logged_in_client, groceries(), description_contains="corner")
 
     upload(logged_in_client)
@@ -138,7 +152,7 @@ def test_rules_leave_parser_outcomes_alone_at_import(logged_in_client):
     assert outcome_shown(page, "Corner Shop") == "Food → Groceries"
 
 
-def test_counterparty_iban_rule_matches_with_spaces_ignored(logged_in_client):
+def test_counterparty_iban_rule_matches_with_spaces_ignored(logged_in_client: Client) -> None:
     make_rule(logged_in_client, "transfer", counterparty_iban="si56 3400 0123 4567 864")
     match = make_transaction("Rent", counterparty_iban="SI56340001234567864")
     other = make_transaction("Rent", counterparty_iban="SI56340001234567000")
@@ -151,7 +165,7 @@ def test_counterparty_iban_rule_matches_with_spaces_ignored(logged_in_client):
     assert not other.is_transfer and other.source == ""
 
 
-def test_a_rule_needs_a_condition(logged_in_client):
+def test_a_rule_needs_a_condition(logged_in_client: Client) -> None:
     response = make_rule(logged_in_client, groceries())
 
     assert response.status_code == 200
@@ -159,7 +173,9 @@ def test_a_rule_needs_a_condition(logged_in_client):
     assert not Rule.objects.exists()
 
 
-def test_the_rules_page_lists_rules_for_any_member(logged_in_client, household):
+def test_the_rules_page_lists_rules_for_any_member(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     make_rule(logged_in_client, groceries(), description_contains="mercator", direction="out")
 
     page = logged_in_client.get("/rules/").content.decode()
@@ -169,7 +185,7 @@ def test_the_rules_page_lists_rules_for_any_member(logged_in_client, household):
     assert 'href="/rules/"' in page  # in the sidebar
 
 
-def test_a_rule_can_be_edited(logged_in_client):
+def test_a_rule_can_be_edited(logged_in_client: Client) -> None:
     make_rule(logged_in_client, groceries(), description_contains="mercator")
     pk = rule_id("mercator")
 
@@ -185,7 +201,7 @@ def test_a_rule_can_be_edited(logged_in_client):
     assert rule.subcategory is None
 
 
-def test_a_rule_can_be_deleted(logged_in_client):
+def test_a_rule_can_be_deleted(logged_in_client: Client) -> None:
     make_rule(logged_in_client, groceries(), description_contains="mercator")
     upload(logged_in_client)
     mercator = Transaction.objects.get(description="Mercator Žalec")
@@ -198,7 +214,7 @@ def test_a_rule_can_be_deleted(logged_in_client):
     assert mercator.rule is None
 
 
-def test_make_a_rule_is_offered_after_a_correction(logged_in_client):
+def test_make_a_rule_is_offered_after_a_correction(logged_in_client: Client) -> None:
     upload(logged_in_client)
     pk = transaction_id("Corner Shop")
 
@@ -209,7 +225,7 @@ def test_make_a_rule_is_offered_after_a_correction(logged_in_client):
     assert f'href="/rules/new/?transaction={pk}"' in row
 
 
-def test_make_a_rule_prefills_description_and_outcome(logged_in_client):
+def test_make_a_rule_prefills_description_and_outcome(logged_in_client: Client) -> None:
     upload(logged_in_client)
     pk = transaction_id("Corner Shop")
     logged_in_client.post(f"/transactions/{pk}/outcome/", {"outcome": groceries()})
@@ -220,7 +236,7 @@ def test_make_a_rule_prefills_description_and_outcome(logged_in_client):
     assert re.search(rf'<option value="{groceries()}" selected>', form)
 
 
-def test_make_a_rule_prefills_the_iban_when_there_is_one(logged_in_client):
+def test_make_a_rule_prefills_the_iban_when_there_is_one(logged_in_client: Client) -> None:
     t = make_transaction("SEPA payment 123", counterparty_iban="SI56340001234567864")
     t.set_outcome(None, source=Source.MANUAL)
 
@@ -231,7 +247,7 @@ def test_make_a_rule_prefills_the_iban_when_there_is_one(logged_in_client):
     assert '<option value="transfer" selected>' in form
 
 
-def test_a_new_rule_goes_to_the_top(logged_in_client):
+def test_a_new_rule_goes_to_the_top(logged_in_client: Client) -> None:
     make_rule(logged_in_client, groceries(), description_contains="first")
     make_rule(logged_in_client, groceries(), description_contains="second")
     make_rule(logged_in_client, groceries(), description_contains="third")
@@ -239,19 +255,19 @@ def test_a_new_rule_goes_to_the_top(logged_in_client):
     assert rule_order(logged_in_client) == ["third", "second", "first"]
 
 
-def test_saving_a_rule_without_applying_changes_nothing_yet(logged_in_client):
+def test_saving_a_rule_without_applying_changes_nothing_yet(logged_in_client: Client) -> None:
     upload(logged_in_client)
 
     response = make_rule(logged_in_client, groceries(), description_contains="o")
 
     pk = Rule.objects.get().pk
     assert response.status_code == 302
-    assert response.url == f"/rules/?rule={pk}"
+    assert response["Location"] == f"/rules/?rule={pk}"
     page = logged_in_client.get("/transactions/").content.decode()
     assert outcome_shown(page, "Corner Shop") == "Awaiting review"
 
 
-def test_saving_and_changing_applies_the_rule_and_says_so(logged_in_client):
+def test_saving_and_changing_applies_the_rule_and_says_so(logged_in_client: Client) -> None:
     upload(logged_in_client)
     make_rule(logged_in_client, groceries(), description_contains="o")
 
@@ -263,7 +279,9 @@ def test_saving_and_changing_applies_the_rule_and_says_so(logged_in_client):
     assert outcome_shown(page, "Corner Shop") == "Food → Groceries"
 
 
-def test_applying_overwrites_only_unresolved_categorizer_and_rule_outcomes(logged_in_client):
+def test_applying_overwrites_only_unresolved_categorizer_and_rule_outcomes(
+    logged_in_client: Client,
+) -> None:
     other = subcategory_id("Other", "Miscellaneous")
     kept = {
         source: make_transaction(f"Shop {source}", subcategory_id=other, source=source)
@@ -288,7 +306,7 @@ def test_applying_overwrites_only_unresolved_categorizer_and_rule_outcomes(logge
         assert (t.subcategory_id, t.source, t.rule) == (other, source, None)
 
 
-def test_applying_a_transfer_rule(logged_in_client):
+def test_applying_a_transfer_rule(logged_in_client: Client) -> None:
     t = make_transaction("Savings", subcategory_id=groceries(), source=Source.CATEGORIZER)
     make_rule(logged_in_client, "transfer", description_contains="savings")
 
@@ -298,7 +316,7 @@ def test_applying_a_transfer_rule(logged_in_client):
     assert t.is_transfer and t.subcategory is None
 
 
-def test_a_manual_change_clears_the_rule_link(logged_in_client):
+def test_a_manual_change_clears_the_rule_link(logged_in_client: Client) -> None:
     make_rule(logged_in_client, groceries(), description_contains="mercator")
     upload(logged_in_client)
     pk = transaction_id("Mercator Žalec")
@@ -310,7 +328,9 @@ def test_a_manual_change_clears_the_rule_link(logged_in_client):
     assert t.rule is None
 
 
-def test_deleting_a_subcategory_moves_its_rules_to_the_catch_all(logged_in_client, admin_client):
+def test_deleting_a_subcategory_moves_its_rules_to_the_catch_all(
+    logged_in_client: Client, admin_client: Client
+) -> None:
     make_rule(logged_in_client, groceries(), description_contains="mercator")
 
     admin_client.post(f"/subcategories/{groceries()}/delete/")
@@ -318,7 +338,7 @@ def test_deleting_a_subcategory_moves_its_rules_to_the_catch_all(logged_in_clien
     assert Rule.objects.get().subcategory_id == subcategory_id("Food", "Other")
 
 
-def test_make_a_rule_trims_a_long_description_to_fit(logged_in_client):
+def test_make_a_rule_trims_a_long_description_to_fit(logged_in_client: Client) -> None:
     t = make_transaction("x" * 300)
     t.set_outcome(None, source=Source.MANUAL)
 
@@ -327,7 +347,9 @@ def test_make_a_rule_trims_a_long_description_to_fit(logged_in_client):
     assert re.search(r'name="description_contains"[^>]*value="x{200}"', form)
 
 
-def test_a_category_with_rules_is_not_deleted(logged_in_client, admin_client):
+def test_a_category_with_rules_is_not_deleted(
+    logged_in_client: Client, admin_client: Client
+) -> None:
     make_rule(logged_in_client, subcategory_id("Children", "Other"), description_contains="toys")
 
     response = admin_client.post(
@@ -338,7 +360,7 @@ def test_a_category_with_rules_is_not_deleted(logged_in_client, admin_client):
     assert Category.objects.filter(name="Children").exists()
 
 
-def test_applying_a_subcategory_rule_unpairs_a_transfer(logged_in_client):
+def test_applying_a_subcategory_rule_unpairs_a_transfer(logged_in_client: Client) -> None:
     a = make_transaction("Savings", is_transfer=True, source=Source.CATEGORIZER)
     b = make_transaction("From checking", "10.00", is_transfer=True, source=Source.CATEGORIZER)
     a.counterpart = b
@@ -355,7 +377,7 @@ def test_applying_a_subcategory_rule_unpairs_a_transfer(logged_in_client):
     assert b.counterpart is None
 
 
-def test_applying_a_transfer_rule_pairs_the_other_side(logged_in_client):
+def test_applying_a_transfer_rule_pairs_the_other_side(logged_in_client: Client) -> None:
     out = make_transaction("To savings")
     into = Transaction.objects.create(
         account=make_account("Savings", "other"),
@@ -373,7 +395,9 @@ def test_applying_a_transfer_rule_pairs_the_other_side(logged_in_client):
     assert out.counterpart == into and into.counterpart == out
 
 
-def test_applying_a_transfer_rule_never_pairs_with_a_manual_outcome(logged_in_client):
+def test_applying_a_transfer_rule_never_pairs_with_a_manual_outcome(
+    logged_in_client: Client,
+) -> None:
     out = make_transaction("To savings")
     into = Transaction.objects.create(
         account=make_account("Savings", "other"),
@@ -397,7 +421,9 @@ def test_applying_a_transfer_rule_never_pairs_with_a_manual_outcome(logged_in_cl
     )
 
 
-def test_applying_a_transfer_rule_reports_the_counterparts_pairing_converted(logged_in_client):
+def test_applying_a_transfer_rule_reports_the_counterparts_pairing_converted(
+    logged_in_client: Client,
+) -> None:
     make_transaction("To savings")
     Transaction.objects.create(
         account=make_account("Savings", "other"),
@@ -418,7 +444,7 @@ def test_applying_a_transfer_rule_reports_the_counterparts_pairing_converted(log
     )
 
 
-def test_applying_a_transfer_rule_reports_a_tie_left_for_review(logged_in_client):
+def test_applying_a_transfer_rule_reports_a_tie_left_for_review(logged_in_client: Client) -> None:
     make_transaction("To savings")
     for name in ("Savings", "Holiday fund"):
         Transaction.objects.create(
@@ -441,8 +467,8 @@ def test_applying_a_transfer_rule_reports_a_tie_left_for_review(logged_in_client
 
 @pytest.mark.parametrize("outcome", ["transfer", "groceries"])
 def test_applying_a_rule_whose_pairing_changes_nothing_reports_only_the_rule(
-    logged_in_client, outcome
-):
+    logged_in_client: Client, outcome: str
+) -> None:
     make_transaction("To savings")
     Transaction.objects.create(
         account=make_account("Savings", "other"),
@@ -466,8 +492,8 @@ def test_applying_a_rule_whose_pairing_changes_nothing_reports_only_the_rule(
 
 @pytest.mark.parametrize(("outcome", "noted"), [("transfer", True), ("groceries", False)])
 def test_only_a_transfer_rule_warns_that_pairing_may_convert_counterparts(
-    logged_in_client, outcome, noted
-):
+    logged_in_client: Client, outcome: str, noted: bool
+) -> None:
     make_transaction("To savings")
     make_rule(
         logged_in_client,
@@ -490,7 +516,9 @@ def test_only_a_transfer_rule_warns_that_pairing_may_convert_counterparts(
         ("Corner Shop", "Corner Shop"),
     ],
 )
-def test_make_a_rule_prefills_the_merchant_word(logged_in_client, description, prefilled):
+def test_make_a_rule_prefills_the_merchant_word(
+    logged_in_client: Client, description: str, prefilled: str
+) -> None:
     t = make_transaction(description)
     t.set_outcome(None, source=Source.MANUAL)
 
@@ -499,16 +527,18 @@ def test_make_a_rule_prefills_the_merchant_word(logged_in_client, description, p
     assert re.search(rf'name="description_contains"[^>]*value="{re.escape(prefilled)}"', form)
 
 
-def hx(client, method, url, data=None, target="rules"):
+def hx(
+    client: Client, method: str, url: str, data: Params | None = None, target: str = "rules"
+) -> Response:
     """An HTMX request, as the Rules page sends it."""
     return getattr(client, method)(url, data or {}, HTTP_HX_REQUEST="true", HTTP_HX_TARGET=target)
 
 
-def announced(response):
+def announced(response: Response) -> str:
     return json.loads(response["HX-Trigger"])["announce"]
 
 
-def test_the_rules_page_shows_the_selected_rules_matches(logged_in_client):
+def test_the_rules_page_shows_the_selected_rules_matches(logged_in_client: Client) -> None:
     mine = make_transaction("SPAR Bežigrad", subcategory_id=groceries(), source=Source.RULE)
     make_transaction("SPAR by hand", subcategory_id=groceries(), source=Source.MANUAL)
     make_rule(logged_in_client, groceries(), description_contains="spar", direction="out")
@@ -525,7 +555,9 @@ def test_the_rules_page_shows_the_selected_rules_matches(logged_in_client):
     assert "Also matches, decided otherwise · 1" in page
 
 
-def test_the_effect_line_names_the_rules_above_that_take_its_matches(logged_in_client):
+def test_the_effect_line_names_the_rules_above_that_take_its_matches(
+    logged_in_client: Client,
+) -> None:
     make_transaction("SPAR Bežigrad")
     make_rule(logged_in_client, groceries(), description_contains="s")
     make_rule(logged_in_client, groceries(), description_contains="spar")  # goes to the top
@@ -536,7 +568,7 @@ def test_the_effect_line_names_the_rules_above_that_take_its_matches(logged_in_c
     assert "1 of its matches goes to Rule 1 (“spar”) above." in page
 
 
-def test_selecting_a_rule_swaps_in_its_detail_alone(logged_in_client):
+def test_selecting_a_rule_swaps_in_its_detail_alone(logged_in_client: Client) -> None:
     make_rule(logged_in_client, groceries(), description_contains="corner")
     make_rule(logged_in_client, groceries(), description_contains="shop")
 
@@ -550,7 +582,7 @@ def test_selecting_a_rule_swaps_in_its_detail_alone(logged_in_client):
     assert 'role="listbox"' not in page
 
 
-def test_moving_a_rule_is_announced_and_keeps_it_selected(logged_in_client):
+def test_moving_a_rule_is_announced_and_keeps_it_selected(logged_in_client: Client) -> None:
     make_rule(logged_in_client, groceries(), description_contains="corner")
     make_rule(logged_in_client, "transfer", description_contains="shop")
 
@@ -563,7 +595,7 @@ def test_moving_a_rule_is_announced_and_keeps_it_selected(logged_in_client):
     assert rule_order(logged_in_client) == ["corner", "shop"]
 
 
-def test_dragging_a_rule_is_announced(logged_in_client):
+def test_dragging_a_rule_is_announced(logged_in_client: Client) -> None:
     make_rule(logged_in_client, groceries(), description_contains="corner")
     make_rule(logged_in_client, "transfer", description_contains="shop")
 
@@ -578,7 +610,7 @@ def test_dragging_a_rule_is_announced(logged_in_client):
     assert rule_order(logged_in_client) == ["corner", "shop"]
 
 
-def test_deleting_a_rule_confirms_inline_and_keeps_the_outcomes(logged_in_client):
+def test_deleting_a_rule_confirms_inline_and_keeps_the_outcomes(logged_in_client: Client) -> None:
     make_rule(logged_in_client, groceries(), description_contains="mercator")
     upload(logged_in_client)
     pk = rule_id("mercator")
@@ -595,7 +627,7 @@ def test_deleting_a_rule_confirms_inline_and_keeps_the_outcomes(logged_in_client
     assert Transaction.objects.get(description="Mercator Žalec").subcategory_id == groceries()
 
 
-def test_deleting_without_js_confirms_on_the_rules_page(logged_in_client):
+def test_deleting_without_js_confirms_on_the_rules_page(logged_in_client: Client) -> None:
     make_rule(logged_in_client, groceries(), description_contains="mercator")
 
     page = logged_in_client.get(f"/rules/{rule_id('mercator')}/delete/").content.decode()
@@ -604,7 +636,7 @@ def test_deleting_without_js_confirms_on_the_rules_page(logged_in_client):
     assert "Delete Rule" in page
 
 
-def test_the_rule_page_previews_what_saving_changes(logged_in_client):
+def test_the_rule_page_previews_what_saving_changes(logged_in_client: Client) -> None:
     upload(logged_in_client)
 
     response = hx(
@@ -620,7 +652,7 @@ def test_the_rule_page_previews_what_saving_changes(logged_in_client):
     assert "Save and change 4" in page
 
 
-def test_the_rule_page_warns_of_rules_it_takes_over_from(logged_in_client):
+def test_the_rule_page_warns_of_rules_it_takes_over_from(logged_in_client: Client) -> None:
     make_rule(logged_in_client, groceries(), description_contains="corner")
     make_transaction("Corner Shop")
     apply_rule(logged_in_client, Rule.objects.get())
@@ -636,7 +668,7 @@ def test_the_rule_page_warns_of_rules_it_takes_over_from(logged_in_client):
     assert "Takes 1 over from Rule 1 (“corner”)" in page_text(response.content.decode())
 
 
-def test_make_a_rule_pins_the_transaction_just_saved(logged_in_client):
+def test_make_a_rule_pins_the_transaction_just_saved(logged_in_client: Client) -> None:
     t = make_transaction("HOFER 2201 LJUBLJANA", subcategory_id=groceries(), source=Source.MANUAL)
 
     page = logged_in_client.get(f"/rules/new/?transaction={t.pk}").content.decode()
@@ -647,7 +679,7 @@ def test_make_a_rule_pins_the_transaction_just_saved(logged_in_client):
     assert re.search(r'<button[^>]*aria-pressed="false"[^>]*>2201</button>', page)
 
 
-def test_previewing_without_js_saves_nothing(logged_in_client):
+def test_previewing_without_js_saves_nothing(logged_in_client: Client) -> None:
     response = make_rule(logged_in_client, groceries(), description_contains="shop", preview="1")
 
     assert response.status_code == 200
@@ -655,8 +687,8 @@ def test_previewing_without_js_saves_nothing(logged_in_client):
 
 
 def test_a_rules_detail_lists_what_it_categorized_even_after_its_conditions_changed(
-    logged_in_client,
-):
+    logged_in_client: Client,
+) -> None:
     make_rule(logged_in_client, groceries(), description_contains="corner")
     make_transaction("Corner Shop")
     apply_rule(logged_in_client, Rule.objects.get())
@@ -669,7 +701,7 @@ def test_a_rules_detail_lists_what_it_categorized_even_after_its_conditions_chan
     assert "Categorized by this Rule · 1" in page
 
 
-def test_saving_waits_for_an_outcome(logged_in_client):
+def test_saving_waits_for_an_outcome(logged_in_client: Client) -> None:
     make_transaction("Corner Shop")
 
     response = hx(

@@ -18,7 +18,7 @@ PDFS = sorted(SAMPLES.glob("*.pdf")) if os.environ.get("PURSEGRAPH_SAMPLES") els
 
 @pytest.mark.skipif(not PDFS, reason="set PURSEGRAPH_SAMPLES=1 and put Statements in samples/")
 @pytest.mark.parametrize("path", PDFS, ids=lambda path: path.name)
-def test_sample_pdf_adds_up(path):
+def test_sample_pdf_adds_up(path: Path) -> None:
     try:
         statement = parse(path.read_bytes(), "pdf")
     except ParseError as error:

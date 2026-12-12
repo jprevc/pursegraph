@@ -2,16 +2,20 @@ import html
 import json
 
 import pytest
+from django.test import Client
 
 from ledger.models import Rule, Source, Subcategory, Transaction
 from ledger.outcomes import most_used_outcomes
-from tests.conftest import outcome_shown, subcategory_id, transaction_id
+from members.models import Member
+from tests.conftest import Response, outcome_shown, subcategory_id, transaction_id
 from tests.test_import import upload
 
 pytestmark = pytest.mark.django_db
 
 
-def test_most_used_outcomes_are_the_households_five_most_used_subcategories(household):
+def test_most_used_outcomes_are_the_households_five_most_used_subcategories(
+    household: dict[str, Member],
+) -> None:
     # Groceries 4, Salary 3, Shopping › Other 2, then Restaurants & Interest 1 each, in the Categories' order;
     # Transfers and Transactions awaiting review don't count.
     assert [str(s) for s in most_used_outcomes()] == [
@@ -23,11 +27,13 @@ def test_most_used_outcomes_are_the_households_five_most_used_subcategories(hous
     ]
 
 
-def test_with_nothing_categorized_nothing_is_most_used(db):
+def test_with_nothing_categorized_nothing_is_most_used(db: None) -> None:
     assert most_used_outcomes() == []
 
 
-def save(client, description, outcome, **data):
+def save(
+    client: Client, description: str, outcome: int | str, **data: str | int | list[int]
+) -> Response:
     return client.post(
         f"/transactions/{transaction_id(description)}/outcome/",
         {"outcome": outcome, **data},
@@ -35,7 +41,9 @@ def save(client, description, outcome, **data):
     )
 
 
-def test_a_save_shows_the_outcome_as_text_with_a_saved_line_and_undo(logged_in_client):
+def test_a_save_shows_the_outcome_as_text_with_a_saved_line_and_undo(
+    logged_in_client: Client,
+) -> None:
     upload(logged_in_client)
 
     response = save(logged_in_client, "Corner Shop", subcategory_id("Food", "Groceries"))
@@ -51,7 +59,9 @@ def test_a_save_shows_the_outcome_as_text_with_a_saved_line_and_undo(logged_in_c
     )
 
 
-def test_a_row_is_changed_only_through_change_never_by_a_select_on_change(logged_in_client):
+def test_a_row_is_changed_only_through_change_never_by_a_select_on_change(
+    logged_in_client: Client,
+) -> None:
     upload(logged_in_client)
 
     page = logged_in_client.get("/transactions/").content.decode()
@@ -60,11 +70,13 @@ def test_a_row_is_changed_only_through_change_never_by_a_select_on_change(logged
     assert 'data-change aria-expanded="false" aria-label="Change the outcome of' in page
 
 
-def undo(client, description):
+def undo(client: Client, description: str) -> Response:
     return client.post(f"/transactions/{transaction_id(description)}/undo/", HTTP_HX_REQUEST="true")
 
 
-def test_undo_puts_back_the_outcome_a_save_replaced_with_its_source(logged_in_client):
+def test_undo_puts_back_the_outcome_a_save_replaced_with_its_source(
+    logged_in_client: Client,
+) -> None:
     upload(logged_in_client)
     save(logged_in_client, "Fee: Corner Shop", subcategory_id("Food", "Groceries"))
 
@@ -79,7 +91,9 @@ def test_undo_puts_back_the_outcome_a_save_replaced_with_its_source(logged_in_cl
     )
 
 
-def test_undo_links_a_transaction_to_the_rule_that_had_set_it_again(logged_in_client, household):
+def test_undo_links_a_transaction_to_the_rule_that_had_set_it_again(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     groceries = Subcategory.objects.get(category__name="Food", name="Groceries")
     rule = Rule.objects.create(description_contains="Mercator", subcategory=groceries)
     Transaction.objects.filter(description="Mercator").update(source=Source.RULE, rule=rule)
@@ -91,7 +105,9 @@ def test_undo_links_a_transaction_to_the_rule_that_had_set_it_again(logged_in_cl
     assert (mercator.subcategory, mercator.source, mercator.rule) == (groceries, Source.RULE, rule)
 
 
-def test_undo_pairs_a_transfer_with_its_other_side_again(logged_in_client, household):
+def test_undo_pairs_a_transfer_with_its_other_side_again(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     out = Transaction.objects.get(description="To Joint Revolut")
     into = Transaction.objects.get(description="From Ana's Sparkasse")
     Transaction.objects.filter(pk=out.pk).update(counterpart=into)
@@ -106,7 +122,7 @@ def test_undo_pairs_a_transfer_with_its_other_side_again(logged_in_client, house
     assert (out.is_transfer, out.counterpart, into.counterpart) == (True, into, out)
 
 
-def test_undo_is_refused_once_used_or_without_a_save(logged_in_client):
+def test_undo_is_refused_once_used_or_without_a_save(logged_in_client: Client) -> None:
     upload(logged_in_client)
 
     assert undo(logged_in_client, "Corner Shop").status_code == 400
@@ -117,7 +133,9 @@ def test_undo_is_refused_once_used_or_without_a_save(logged_in_client):
     assert outcome_shown(page, "Corner Shop") == "Awaiting review"
 
 
-def test_undo_is_refused_once_the_rule_that_had_set_it_is_deleted(logged_in_client, household):
+def test_undo_is_refused_once_the_rule_that_had_set_it_is_deleted(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     groceries = Subcategory.objects.get(category__name="Food", name="Groceries")
     rule = Rule.objects.create(description_contains="Mercator", subcategory=groceries)
     Transaction.objects.filter(description="Mercator").update(source=Source.RULE, rule=rule)
@@ -128,7 +146,7 @@ def test_undo_is_refused_once_the_rule_that_had_set_it_is_deleted(logged_in_clie
     assert Transaction.objects.get(description="Mercator").is_transfer
 
 
-def test_the_source_caption_carries_the_specific_reason_as_its_title(db):
+def test_the_source_caption_carries_the_specific_reason_as_its_title(db: None) -> None:
     from datetime import date
 
     from ledger.models import Account
@@ -138,7 +156,7 @@ def test_the_source_caption_carries_the_specific_reason_as_its_title(db):
     groceries = Subcategory.objects.get(category__name="Food", name="Groceries")
     rule = Rule.objects.create(description_contains="HOFER", subcategory=groceries)
 
-    def made(**outcome):
+    def made(**outcome: object) -> Transaction:
         return Transaction.objects.create(
             account=account, date=date(2026, 9, 8), amount=-5, description="x", **outcome
         )

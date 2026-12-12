@@ -6,12 +6,16 @@ from decimal import Decimal
 
 import pytest
 from django.http import QueryDict
+from django.test import Client
 
 from dashboard import queries
 from dashboard.periods import Period
 from dashboard.queries import Filters
 from ledger import facets, outcomes
-from ledger.models import Category, Source, Subcategory, Transaction
+from ledger.facets import Choice
+from ledger.models import Account, Category, Source, Subcategory, Transaction
+from members.models import Member
+from tests.conftest import request_params
 
 from .conftest import make_account
 
@@ -20,27 +24,29 @@ pytestmark = pytest.mark.django_db
 SEPTEMBER = Period.month(2026, 9)
 
 
-def sub(category, name):
+def sub(category: str, name: str) -> Subcategory:
     return Subcategory.objects.get(category__name=category, name=name)
 
 
-def category(name):
+def category(name: str) -> Category:
     return Category.objects.get(name=name)
 
 
-def add(account, day, amount, description, **outcome):
+def add(
+    account: Account, day: date, amount: str, description: str, **outcome: object
+) -> Transaction:
     return Transaction.objects.create(
         account=account, date=day, amount=Decimal(amount), description=description, **outcome
     )
 
 
 @pytest.fixture
-def ana(member):
+def ana(member: Member) -> Member:
     return member
 
 
 @pytest.fixture
-def hypermarket(ana):
+def hypermarket(ana: Member) -> Transaction:
     """Ana's €80.00 purchase, split 50.00 Groceries / 30.00 Household goods."""
     t = add(make_account("Ana's N26", "n26", ana), date(2026, 9, 5), "-80.00", "INTERSPAR")
     outcomes.split(
@@ -55,7 +61,7 @@ def hypermarket(ana):
 
 
 @pytest.fixture
-def payslip(ana):
+def payslip(ana: Member) -> Transaction:
     """Ana's €300.00 payment in, split 200.00 Salary / 100.00 Interest."""
     t = add(make_account("Ana's Revolut", "revolut", ana), date(2026, 9, 15), "300.00", "Payslip")
     outcomes.split(
@@ -69,7 +75,7 @@ def payslip(ana):
     return t
 
 
-def table(view):
+def table(view: str) -> dict[str, tuple[Decimal, dict[str, Decimal]]]:
     """A view's rows as {label: (amount, {child label: amount})}."""
     return {
         r.label: (r.amount, {c.label: c.amount for c in r.children})
@@ -80,7 +86,9 @@ def table(view):
 # The Dashboard
 
 
-def test_spending_counts_each_part_in_its_own_category_and_nothing_awaiting_review(hypermarket):
+def test_spending_counts_each_part_in_its_own_category_and_nothing_awaiting_review(
+    hypermarket: Transaction,
+) -> None:
     assert table("spending") == {
         "Food": (Decimal("50.00"), {"Groceries": Decimal("50.00")}),
         "Home": (Decimal("30.00"), {"Furniture & household": Decimal("30.00")}),
@@ -89,7 +97,7 @@ def test_spending_counts_each_part_in_its_own_category_and_nothing_awaiting_revi
     assert queries.awaiting_review(SEPTEMBER, Filters()) == (Decimal(0), Decimal(0))
 
 
-def test_cash_flow_counts_a_split_purchase_as_money_out(hypermarket):
+def test_cash_flow_counts_a_split_purchase_as_money_out(hypermarket: Transaction) -> None:
     data = queries.view_data("cashflow", SEPTEMBER, Filters())
 
     assert (data.total.money_in, data.total.money_out) == (Decimal(0), Decimal("80.00"))
@@ -100,13 +108,15 @@ def test_cash_flow_counts_a_split_purchase_as_money_out(hypermarket):
     ]
 
 
-def test_per_member_counts_each_part_in_its_category_in_its_transactions_bucket(hypermarket, ana):
+def test_per_member_counts_each_part_in_its_category_in_its_transactions_bucket(
+    hypermarket: Transaction, ana: Member
+) -> None:
     assert table("per_member") == {
         "ana": (Decimal("80.00"), {"Food": Decimal("50.00"), "Home": Decimal("30.00")}),
     }
 
 
-def test_category_trends_count_each_part_in_its_category(hypermarket):
+def test_category_trends_count_each_part_in_its_category(hypermarket: Transaction) -> None:
     trends = queries.view_data("trends", SEPTEMBER, Filters()).rows
 
     assert {t.label: t.total for t in trends} == {
@@ -115,7 +125,7 @@ def test_category_trends_count_each_part_in_its_category(hypermarket):
     }
 
 
-def test_income_counts_each_part_in_its_own_subcategory(payslip):
+def test_income_counts_each_part_in_its_own_subcategory(payslip: Transaction) -> None:
     data = queries.view_data("money_flow", SEPTEMBER, Filters())
     money_in = data.rows[0]
 
@@ -127,7 +137,7 @@ def test_income_counts_each_part_in_its_own_subcategory(payslip):
     assert (cashflow.money_in, cashflow.money_out) == (Decimal("300.00"), Decimal(0))
 
 
-def counted(view, key):
+def counted(view: str, key: str) -> list[tuple[str, Decimal, list[str]]]:
     """What a drill-down lists: each Transaction's description, its counted amount and its counted Parts."""
     return [
         (
@@ -139,7 +149,7 @@ def counted(view, key):
     ]
 
 
-def test_the_drill_down_into_a_category_counts_just_its_parts(hypermarket):
+def test_the_drill_down_into_a_category_counts_just_its_parts(hypermarket: Transaction) -> None:
     food, home = str(category("Food").pk), str(category("Home").pk)
 
     assert counted("spending", food) == [("INTERSPAR", Decimal("-50.00"), ["Groceries"])]
@@ -150,7 +160,9 @@ def test_the_drill_down_into_a_category_counts_just_its_parts(hypermarket):
     assert counted("trends", f"{food}:2026-09") == [("INTERSPAR", Decimal("-50.00"), ["Groceries"])]
 
 
-def test_the_drill_down_into_all_money_out_counts_every_part(hypermarket, ana):
+def test_the_drill_down_into_all_money_out_counts_every_part(
+    hypermarket: Transaction, ana: Member
+) -> None:
     every = [("INTERSPAR", Decimal("-80.00"), ["Groceries", "Furniture & household"])]
 
     assert counted("cashflow", "2026-09:out") == every
@@ -160,22 +172,24 @@ def test_the_drill_down_into_all_money_out_counts_every_part(hypermarket, ana):
     ]
 
 
-def test_the_drill_down_into_an_income_subcategory_counts_its_part(payslip):
+def test_the_drill_down_into_an_income_subcategory_counts_its_part(payslip: Transaction) -> None:
     salary = sub("Income", "Salary").pk
 
     assert counted("money_flow", f"in:{salary}") == [("Payslip", Decimal("200.00"), ["Salary"])]
     assert counted("money_flow", "in:awaiting") == []
 
 
-def test_the_drill_down_total_sums_only_the_counted_parts(logged_in_client, hypermarket):
+def test_the_drill_down_total_sums_only_the_counted_parts(
+    logged_in_client: Client, hypermarket: Transaction
+) -> None:
     response = logged_in_client.get(
-        "/spending/transactions/", {"period": "2026-09", "category": category("Food").pk}
+        "/spending/transactions/", request_params(period="2026-09", category=category("Food").pk)
     )
 
     assert response.context["total"] == Decimal("-50.00")
 
 
-def test_an_unsplit_transaction_counts_whole_in_a_drill_down(ana):
+def test_an_unsplit_transaction_counts_whole_in_a_drill_down(ana: Member) -> None:
     groceries = sub("Food", "Groceries")
     add(
         make_account("Ana's N26", "n26", ana),
@@ -191,18 +205,20 @@ def test_an_unsplit_transaction_counts_whole_in_a_drill_down(ana):
 # The Transactions page
 
 
-def choice(**params):
+def choice(**params: object) -> Choice:
     query = QueryDict(mutable=True)
     for key, value in params.items():
         query[key] = str(value)
     return facets.Choice.from_query(query)
 
 
-def shown(c):
+def shown(c: Choice) -> list[str]:
     return [t.description for t in facets.rows(c)]
 
 
-def test_filtering_by_a_category_or_subcategory_includes_a_split_with_a_part_there(hypermarket):
+def test_filtering_by_a_category_or_subcategory_includes_a_split_with_a_part_there(
+    hypermarket: Transaction,
+) -> None:
     groceries = sub("Food", "Groceries")
 
     assert shown(choice(outcome=f"subcategory-{groceries.pk}")) == ["INTERSPAR"]
@@ -212,7 +228,7 @@ def test_filtering_by_a_category_or_subcategory_includes_a_split_with_a_part_the
     assert shown(choice(outcome="unresolved")) == []
 
 
-def test_a_category_filter_identifies_the_matching_parts(hypermarket):
+def test_a_category_filter_identifies_the_matching_parts(hypermarket: Transaction) -> None:
     [t] = facets.rows(choice(outcome=f"category-{category('Home').pk}"))
 
     assert t.counted == Decimal("-30.00")  # type: ignore[attr-defined]
@@ -222,7 +238,7 @@ def test_a_category_filter_identifies_the_matching_parts(hypermarket):
     ]
 
 
-def test_a_split_with_two_parts_in_one_category_shows_once_under_it(ana):
+def test_a_split_with_two_parts_in_one_category_shows_once_under_it(ana: Member) -> None:
     t = add(make_account("Ana's N26", "n26", ana), date(2026, 9, 5), "-80.00", "Market")
     outcomes.split(
         t,
@@ -238,8 +254,8 @@ def test_a_split_with_two_parts_in_one_category_shows_once_under_it(ana):
 
 
 def test_the_outcome_facet_counts_a_split_once_per_category_and_subcategory_it_touches(
-    hypermarket,
-):
+    hypermarket: Transaction,
+) -> None:
     by_outcome = facets.counts(choice())["outcome"]
 
     assert by_outcome == {
@@ -251,14 +267,18 @@ def test_the_outcome_facet_counts_a_split_once_per_category_and_subcategory_it_t
     }
 
 
-def test_amount_direction_and_source_use_the_whole_split_transaction(hypermarket):
+def test_amount_direction_and_source_use_the_whole_split_transaction(
+    hypermarket: Transaction,
+) -> None:
     assert shown(choice(min="60", max="100")) == ["INTERSPAR"]
     assert shown(choice(min="40", max="55")) == []
     assert shown(choice(dir="out")) == ["INTERSPAR"]
     assert facets.counts(choice())["source"] == {"": 1, Source.MANUAL: 1}
 
 
-def test_the_drill_down_into_a_category_lists_a_split_with_two_parts_there_once(ana):
+def test_the_drill_down_into_a_category_lists_a_split_with_two_parts_there_once(
+    ana: Member,
+) -> None:
     t = add(make_account("Ana's N26", "n26", ana), date(2026, 9, 5), "-80.00", "Market")
     outcomes.split(
         t,
@@ -274,8 +294,8 @@ def test_the_drill_down_into_a_category_lists_a_split_with_two_parts_there_once(
 
 
 def test_the_summary_counts_only_the_parts_in_the_chosen_category_or_subcategory(
-    hypermarket, payslip
-):
+    hypermarket: Transaction, payslip: Transaction
+) -> None:
     groceries = sub("Food", "Groceries")
 
     assert facets.totals(choice(outcome=f"category-{groceries.category_id}")) == (

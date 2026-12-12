@@ -1,26 +1,29 @@
 """Overlapping Statements: Duplicates, Coverage and multi-file uploads."""
 
+from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client
 
 from ledger.models import Account
 
-from .conftest import EUR, board_row, page_text, transaction_rows
+from .conftest import EUR, Response, board_row, page_text, transaction_rows
 
 pytestmark = pytest.mark.django_db
 
 HEADER = "Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance"
 
 
-def revolut_csv(opening, rows):
+def revolut_csv(opening: str, rows: Sequence[tuple[str, ...]]) -> bytes:
     """A Revolut CSV of `rows` = (day, description, amount[, fee]), with the balances worked out from `opening`."""
     balance = Decimal(opening)
     lines = [HEADER]
-    for day, description, amount, *fee in rows:
-        fee = Decimal(fee[0] if fee else "0")
+    for day, description, amount, *fees in rows:
+        fee = Decimal(fees[0] if fees else "0")
         balance += Decimal(amount) - fee
         completed = f"{date.fromisoformat(day)} 9:00:00"
         lines.append(
@@ -40,7 +43,12 @@ JUNE_1_TO_10 = [
 BALANCE_JUNE_10 = "2429.44"
 
 
-def upload(client, *files, account="new", new_account_name="Ana's Revolut"):
+def upload(
+    client: Client,
+    *files: tuple[str, bytes],
+    account: str = "new",
+    new_account_name: str = "Ana's Revolut",
+) -> Response:
     """Upload `files`, each (filename, content), in one request."""
     return client.post(
         "/import/",
@@ -52,22 +60,24 @@ def upload(client, *files, account="new", new_account_name="Ana's Revolut"):
     )
 
 
-def import_page(client):
+def import_page(client: Client) -> str:
     return client.get("/import/").content.decode()
 
 
-def transactions_page(client):
+def transactions_page(client: Client) -> str:
     return client.get("/transactions/").content.decode()
 
 
 @pytest.fixture
-def june_imported(logged_in_client):
+def june_imported(logged_in_client: Client) -> Account:
     """June 1–10 imported into a new Revolut Account, which is then the only one (and preselected)."""
     upload(logged_in_client, ("june.csv", revolut_csv("500", JUNE_1_TO_10)))
     return Account.objects.get()
 
 
-def test_overlapping_rows_that_match_are_skipped_as_duplicates(logged_in_client, june_imported):
+def test_overlapping_rows_that_match_are_skipped_as_duplicates(
+    logged_in_client: Client, june_imported: Account
+) -> None:
     overlap = revolut_csv(
         "2444.98",
         [  # the balance on the morning of June 8
@@ -89,8 +99,8 @@ def test_overlapping_rows_that_match_are_skipped_as_duplicates(logged_in_client,
 
 
 def test_overlap_that_does_not_match_rejects_the_whole_file(
-    logged_in_client, june_imported, statement_files
-):
+    logged_in_client: Client, june_imported: Account, statement_files: Path
+) -> None:
     overlap = revolut_csv(
         "2444.98",
         [
@@ -114,7 +124,9 @@ def test_overlap_that_does_not_match_rejects_the_whole_file(
     assert len(list(statement_files.rglob("*.csv"))) == 1
 
 
-def test_a_statement_may_add_rows_on_the_last_day_of_the_coverage(logged_in_client, june_imported):
+def test_a_statement_may_add_rows_on_the_last_day_of_the_coverage(
+    logged_in_client: Client, june_imported: Account
+) -> None:
     # Such as a CSV exported in the middle of June 10, completed by a later Statement.
     overlap = revolut_csv(
         "2444.98",
@@ -135,7 +147,9 @@ def test_a_statement_may_add_rows_on_the_last_day_of_the_coverage(logged_in_clie
     assert "Kiosk" in transactions_page(logged_in_client)
 
 
-def test_a_statement_may_add_rows_on_the_first_day_of_the_coverage(logged_in_client, june_imported):
+def test_a_statement_may_add_rows_on_the_first_day_of_the_coverage(
+    logged_in_client: Client, june_imported: Account
+) -> None:
     earlier = revolut_csv(
         "506",
         [
@@ -153,7 +167,9 @@ def test_a_statement_may_add_rows_on_the_first_day_of_the_coverage(logged_in_cli
     assert "1 Duplicate skipped" in page_text(page)
 
 
-def test_an_edge_day_must_still_match_every_existing_row(logged_in_client, june_imported):
+def test_an_edge_day_must_still_match_every_existing_row(
+    logged_in_client: Client, june_imported: Account
+) -> None:
     earlier = revolut_csv("501", [("2026-05-30", "Kiosk", "-5"), ("2026-06-01", "Newsagent", "-1")])
 
     page = upload(
@@ -165,7 +181,9 @@ def test_an_edge_day_must_still_match_every_existing_row(logged_in_client, june_
     assert "Kiosk" not in transactions_page(logged_in_client)
 
 
-def test_a_statement_may_not_add_rows_inside_the_coverage(logged_in_client, june_imported):
+def test_a_statement_may_not_add_rows_inside_the_coverage(
+    logged_in_client: Client, june_imported: Account
+) -> None:
     overlap = revolut_csv(
         "2444.98",
         [
@@ -184,7 +202,9 @@ def test_a_statement_may_not_add_rows_inside_the_coverage(logged_in_client, june
     assert "Kiosk" not in transactions_page(logged_in_client)
 
 
-def test_identical_rows_on_one_statement_are_both_imported_and_both_matched_later(logged_in_client):
+def test_identical_rows_on_one_statement_are_both_imported_and_both_matched_later(
+    logged_in_client: Client,
+) -> None:
     twice = [("2026-06-01", "Parking", "-2"), ("2026-06-01", "Parking", "-2")]
     upload(logged_in_client, ("first.csv", revolut_csv("100", twice)))
     account = Account.objects.get()
@@ -203,13 +223,15 @@ def test_identical_rows_on_one_statement_are_both_imported_and_both_matched_late
     assert [description for _d, _a, description, _x in rows].count("Parking") == 2
 
 
-def statement_row(page, period):
+def statement_row(page: str, period: str) -> str:
     """The Import page's table row for the Statement covering `period`."""
     start = page.index(f'<td class="fig">{period}</td>')
     return page[start : page.index("</tr>", start)]
 
 
-def test_a_duplicate_is_linked_to_every_statement_it_appears_on(logged_in_client, june_imported):
+def test_a_duplicate_is_linked_to_every_statement_it_appears_on(
+    logged_in_client: Client, june_imported: Account
+) -> None:
     overlap = revolut_csv(
         "2444.98",
         [
@@ -227,8 +249,8 @@ def test_a_duplicate_is_linked_to_every_statement_it_appears_on(logged_in_client
 
 
 def test_opening_balance_must_line_up_with_the_accounts_running_balance(
-    logged_in_client, june_imported
-):
+    logged_in_client: Client, june_imported: Account
+) -> None:
     # Rows from June 11 on: nothing to match, but the balance before them is known to be 2429.44.
     later = revolut_csv("2400", [("2026-06-11", "Petrol", "-60")])
 
@@ -243,8 +265,8 @@ def test_opening_balance_must_line_up_with_the_accounts_running_balance(
 
 
 def test_a_statement_that_continues_the_running_balance_is_imported(
-    logged_in_client, june_imported
-):
+    logged_in_client: Client, june_imported: Account
+) -> None:
     later = revolut_csv(BALANCE_JUNE_10, [("2026-06-11", "Petrol", "-60")])
 
     page = upload(
@@ -255,8 +277,8 @@ def test_a_statement_that_continues_the_running_balance_is_imported(
 
 
 def test_several_files_are_imported_independently_in_period_order(
-    logged_in_client, statement_files
-):
+    logged_in_client: Client, statement_files: Path
+) -> None:
     later = ("later.csv", revolut_csv(BALANCE_JUNE_10, [("2026-06-11", "Petrol", "-60")]))
     broken = ("broken.csv", b"not a statement\n")
     june = ("june.csv", revolut_csv("500", JUNE_1_TO_10))
@@ -275,7 +297,9 @@ def test_several_files_are_imported_independently_in_period_order(
     assert len(list(statement_files.rglob("*.csv"))) == 2
 
 
-def test_the_row_shows_the_gap_a_statement_leaves(logged_in_client, june_imported):
+def test_the_row_shows_the_gap_a_statement_leaves(
+    logged_in_client: Client, june_imported: Account
+) -> None:
     later = revolut_csv("1000", [("2026-06-15", "Petrol", "-60"), ("2026-06-20", "Kiosk", "-2")])
 
     page = upload(
@@ -288,7 +312,9 @@ def test_the_row_shows_the_gap_a_statement_leaves(logged_in_client, june_importe
     assert "Gap 11–14 Jun 2026 Gap 21 Jun" in row  # the captions, the last since the last Statement
 
 
-def test_import_page_shows_each_accounts_coverage_with_its_gaps(logged_in_client, june_imported):
+def test_import_page_shows_each_accounts_coverage_with_its_gaps(
+    logged_in_client: Client, june_imported: Account
+) -> None:
     later = revolut_csv("1000", [("2026-06-15", "Petrol", "-60"), ("2026-06-20", "Kiosk", "-2")])
     upload(logged_in_client, ("later.csv", later), account=str(june_imported.pk))
     savings = Account.objects.create(name="Savings", bank="revolut")
@@ -305,8 +331,8 @@ def test_import_page_shows_each_accounts_coverage_with_its_gaps(logged_in_client
 
 
 def test_a_statement_just_before_the_coverage_must_close_at_its_opening_balance(
-    logged_in_client, june_imported
-):
+    logged_in_client: Client, june_imported: Account
+) -> None:
     # June 1–10 opens at 500, so the day before it must close there.
     earlier = revolut_csv("1000", [("2026-05-30", "Kiosk", "-1"), ("2026-05-31", "Kiosk", "-0.50")])
 
@@ -320,7 +346,9 @@ def test_a_statement_just_before_the_coverage_must_close_at_its_opening_balance(
     assert "Kiosk" not in transactions_page(logged_in_client)
 
 
-def test_a_statement_inside_the_coverage_adds_no_new_stretch(logged_in_client, june_imported):
+def test_a_statement_inside_the_coverage_adds_no_new_stretch(
+    logged_in_client: Client, june_imported: Account
+) -> None:
     inside = revolut_csv(
         "2444.98", [("2026-06-08", "Bakery", "-3.20"), ("2026-06-10", "Mercator", "-12.34")]
     )

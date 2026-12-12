@@ -9,7 +9,7 @@ from ledger.parsers import ParseError, Totals, parse_pdf_text
 FIXTURE = (Path(__file__).parent / "fixtures" / "otp.txt").read_text()
 
 
-def test_otp_statement():
+def test_otp_statement() -> None:
     statement = parse_pdf_text(FIXTURE)
 
     assert statement.bank == "otp_si"
@@ -25,7 +25,7 @@ def test_otp_statement():
     assert statement.skipped_count == 0
 
 
-def test_otp_rows():
+def test_otp_rows() -> None:
     rows = parse_pdf_text(FIXTURE).rows
 
     assert [
@@ -138,7 +138,7 @@ def test_otp_rows():
     assert [r.running_balance for r in rows[:2]] == [Decimal("2482.09"), Decimal("2470.60")]
 
 
-def test_otp_raw_keeps_the_value_date_phone_number_and_purpose():
+def test_otp_raw_keeps_the_value_date_phone_number_and_purpose() -> None:
     rows = parse_pdf_text(FIXTURE).rows
 
     assert rows[0].raw["value_date"] == "2026-07-28"
@@ -155,14 +155,14 @@ def test_otp_raw_keeps_the_value_date_phone_number_and_purpose():
     assert rows[12].raw["phone"] == "0038641000004"
 
 
-def test_a_row_booked_after_the_period_is_dated_by_its_value_date():
+def test_a_row_booked_after_the_period_is_dated_by_its_value_date() -> None:
     row = parse_pdf_text(FIXTURE).rows[17]
 
     assert row.date == date(2026, 8, 31)
     assert row.raw["booking_date"] == "2026-09-02"
 
 
-def test_the_layout_texts_trailing_spaces_are_ignored():
+def test_the_layout_texts_trailing_spaces_are_ignored() -> None:
     text = "\n".join(line + "   " for line in FIXTURE.splitlines())
 
     assert parse_pdf_text(text) == parse_pdf_text(FIXTURE)
@@ -208,21 +208,21 @@ def test_the_layout_texts_trailing_spaces_are_ignored():
         ("       05.08.2026\n       05.08.2026 2600000005", "       05.08.2026 2600000005"),
     ],
 )
-def test_a_row_the_parser_doesnt_recognise_is_rejected(old, new):
+def test_a_row_the_parser_doesnt_recognise_is_rejected(old: str, new: str) -> None:
     assert FIXTURE.count(old) == 1
 
     with pytest.raises(ParseError, match="^unsupported row: "):
         parse_pdf_text(FIXTURE.replace(old, new))
 
 
-def test_a_block_in_another_currency_is_rejected():
+def test_a_block_in_another_currency_is_rejected() -> None:
     text = FIXTURE.replace("      VALUTA: EUR", "      VALUTA: USD", 1)
 
     with pytest.raises(ParseError, match="^unsupported row: VALUTA: USD$"):
         parse_pdf_text(text)
 
 
-def test_the_period_is_the_one_the_statement_prints():
+def test_the_period_is_the_one_the_statement_prints() -> None:
     text = FIXTURE.replace("Datum pre. izpiska: 31.07.2026", "Datum pre. izpiska: 30.06.2026")
 
     statement = parse_pdf_text(text)
@@ -230,7 +230,7 @@ def test_the_period_is_the_one_the_statement_prints():
     assert (statement.period_start, statement.period_end) == (date(2026, 8, 1), date(2026, 8, 31))
 
 
-def test_a_period_across_new_year_starts_in_the_year_before():
+def test_a_period_across_new_year_starts_in_the_year_before() -> None:
     text = FIXTURE.replace("ZA OBDOBJE OD 01.08-31.08.2026", "ZA OBDOBJE OD 15.12-14.01.2027")
 
     statement = parse_pdf_text(

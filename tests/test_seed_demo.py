@@ -3,17 +3,19 @@
 import pytest
 from django.core.management import CommandError, call_command
 from django.db.models import F
+from django.test import Client
 from django.utils import timezone
 
 from dashboard.periods import Period
 from ledger.management.commands.seed_demo import PASSWORD
 from ledger.models import Account, Category, Rule, Source, Subcategory, Transaction
+from members.models import Member
 from tests.conftest import log_in
 
 pytestmark = pytest.mark.django_db
 
 
-def test_seed_demo_gives_an_admin_who_sees_last_months_transactions(client):
+def test_seed_demo_gives_an_admin_who_sees_last_months_transactions(client: Client) -> None:
     call_command("seed_demo")
 
     log_in(client, "ana", PASSWORD)
@@ -23,20 +25,20 @@ def test_seed_demo_gives_an_admin_who_sees_last_months_transactions(client):
     assert "Salary" in page
 
 
-def test_seed_demo_leaves_some_transactions_awaiting_review():
+def test_seed_demo_leaves_some_transactions_awaiting_review() -> None:
     call_command("seed_demo")
 
     assert Transaction.objects.unresolved().exists()
 
 
-def test_seed_demo_refuses_a_database_that_already_has_members(member):
+def test_seed_demo_refuses_a_database_that_already_has_members(member: Member) -> None:
     with pytest.raises(CommandError):
         call_command("seed_demo")
 
     assert not Transaction.objects.exists()
 
 
-def test_seed_demo_has_coverage_with_a_gap_and_an_account_tracked_later():
+def test_seed_demo_has_coverage_with_a_gap_and_an_account_tracked_later() -> None:
     call_command("seed_demo")
 
     accounts = {a.name: a.coverage() for a in Account.objects.all()}
@@ -46,7 +48,7 @@ def test_seed_demo_has_coverage_with_a_gap_and_an_account_tracked_later():
     assert len(accounts["Luka's N26"]) == 2
 
 
-def test_seed_demo_has_a_savings_account_without_statements_that_ana_saves_into_monthly():
+def test_seed_demo_has_a_savings_account_without_statements_that_ana_saves_into_monthly() -> None:
     call_command("seed_demo")
 
     savings = Account.objects.get(name="Ana's savings")
@@ -60,7 +62,7 @@ def test_seed_demo_has_a_savings_account_without_statements_that_ana_saves_into_
     assert all(d.is_transfer and d.counterpart is None and d.amount < 0 for d in deposits)
 
 
-def test_seed_demo_pairs_each_salary_accounts_monthly_transfer_into_the_joint_account():
+def test_seed_demo_pairs_each_salary_accounts_monthly_transfer_into_the_joint_account() -> None:
     call_command("seed_demo")
 
     joint = Account.objects.get(name="Joint Revolut")
@@ -76,7 +78,9 @@ def test_seed_demo_pairs_each_salary_accounts_monthly_transfer_into_the_joint_ac
             assert other.counterparty_iban == side.account.ibans.get().iban
 
 
-def test_seed_demo_leaves_one_recent_transfer_with_two_equally_close_sides_in_the_review_queue():
+def test_seed_demo_leaves_one_recent_transfer_with_two_equally_close_sides_in_the_review_queue() -> (
+    None
+):
     call_command("seed_demo")
 
     [side] = Transaction.objects.filter(ambiguous_pairing=True, account__name="Joint Revolut")
@@ -85,7 +89,7 @@ def test_seed_demo_leaves_one_recent_transfer_with_two_equally_close_sides_in_th
     assert (timezone.localdate() - side.date).days < 31
 
 
-def test_seed_demo_has_three_refunds_in_different_months():
+def test_seed_demo_has_three_refunds_in_different_months() -> None:
     call_command("seed_demo")
 
     refunds = Transaction.objects.filter(
@@ -95,7 +99,7 @@ def test_seed_demo_has_three_refunds_in_different_months():
     assert len({(r.date.year, r.date.month) for r in refunds}) == 3
 
 
-def test_seed_demo_names_merchants_and_its_rules_match_them():
+def test_seed_demo_names_merchants_and_its_rules_match_them() -> None:
     call_command("seed_demo")
 
     spending = Transaction.objects.filter(subcategory__category__kind=Category.Kind.SPENDING)
@@ -114,7 +118,9 @@ def test_seed_demo_names_merchants_and_its_rules_match_them():
         )
 
 
-def test_seed_demo_pays_the_rent_from_the_joint_account_on_the_first_of_each_month_it_tracks():
+def test_seed_demo_pays_the_rent_from_the_joint_account_on_the_first_of_each_month_it_tracks() -> (
+    None
+):
     call_command("seed_demo")
 
     rent = Transaction.objects.filter(subcategory__name="Rent / mortgage")
@@ -124,7 +130,9 @@ def test_seed_demo_pays_the_rent_from_the_joint_account_on_the_first_of_each_mon
     assert rent.count() == 11
 
 
-def test_seed_demo_has_two_manual_splits_in_the_dashboards_default_period_one_of_groceries():
+def test_seed_demo_has_two_manual_splits_in_the_dashboards_default_period_one_of_groceries() -> (
+    None
+):
     call_command("seed_demo")
 
     splits = Transaction.objects.filter(is_split=True)

@@ -2,12 +2,12 @@
 
 from datetime import date
 
-from ledger.import_results import banner, domain_counts
+from ledger.import_results import Count, banner, domain_counts
 from ledger.importer import FileResult, ImportRejected, ImportSummary
 from ledger.models import Account
 
 
-def summary(**counts):
+def summary(**counts: int) -> ImportSummary:
     defaults = dict.fromkeys(
         (
             "imported_count",
@@ -30,11 +30,11 @@ def summary(**counts):
     )
 
 
-def said(counts):
+def said(counts: list[Count]) -> list[str]:
     return [f"{c.figure} {c.text}" for c in counts]
 
 
-def test_every_count_that_applies_is_said():
+def test_every_count_that_applies_is_said() -> None:
     counts = domain_counts(
         summary(
             imported_count=64,
@@ -62,7 +62,7 @@ def test_every_count_that_applies_is_said():
     assert not any(c.zero for c in counts)
 
 
-def test_zero_counts_read_no_and_the_ones_that_only_sometimes_apply_are_left_out():
+def test_zero_counts_read_no_and_the_ones_that_only_sometimes_apply_are_left_out() -> None:
     counts = domain_counts(summary(imported_count=1))
 
     assert said(counts) == [
@@ -75,13 +75,13 @@ def test_zero_counts_read_no_and_the_ones_that_only_sometimes_apply_are_left_out
     assert [c.zero for c in counts] == [False, True, True, True, True]
 
 
-def rejected(filename, *, already=False):
+def rejected(filename: str, *, already: bool = False) -> FileResult:
     return FileResult(
         filename, rejection=ImportRejected("…", heading="…", already_imported=already)
     )
 
 
-def test_the_banner_names_what_was_imported_and_what_is_left():
+def test_the_banner_names_what_was_imported_and_what_is_left() -> None:
     said = banner(
         [
             FileResult("a.pdf", summary=summary(imported_count=100, awaiting_count=30)),
@@ -101,7 +101,7 @@ def test_the_banner_names_what_was_imported_and_what_is_left():
     assert said.imported
 
 
-def test_with_nothing_imported_the_banner_says_so():
+def test_with_nothing_imported_the_banner_says_so() -> None:
     said = banner([rejected("a.pdf", already=True)], needs_account=0)
 
     assert said.headline == "Nothing imported"

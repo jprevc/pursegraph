@@ -3,13 +3,15 @@
 import re
 
 import pytest
+from django.test import Client
 
+from members.models import Member
 from tests.conftest import PASSWORD, page_text
 
 pytestmark = pytest.mark.django_db
 
 
-def empty_block(page):
+def empty_block(page: str) -> tuple[str, str, list[tuple[str, str, bool]]]:
     """The empty block: its heading, its sentence, and each action as (label, href, whether it is primary)."""
     block = re.search(r'<section [^>]*class="panel empty-block"[^>]*>(.*?)</section>', page, re.S)
     assert block, "no empty block"
@@ -25,7 +27,7 @@ def empty_block(page):
     return page_text(heading[1]), page_text(sentence[1]), actions
 
 
-def test_accounts_before_any_says_importing_creates_them(admin_client):
+def test_accounts_before_any_says_importing_creates_them(admin_client: Client) -> None:
     heading, sentence, actions = empty_block(admin_client.get("/accounts/").content.decode())
 
     assert heading == "No Accounts yet"
@@ -39,14 +41,18 @@ def test_accounts_before_any_says_importing_creates_them(admin_client):
     ]
 
 
-def test_adding_an_account_from_the_empty_block_opens_the_new_row_in_place(admin_client):
+def test_adding_an_account_from_the_empty_block_opens_the_new_row_in_place(
+    admin_client: Client,
+) -> None:
     page = admin_client.get("/accounts/").content.decode()
 
     assert re.search(r'id="board"[^>]*class="panel empty-block"', page)
     assert 'hx-get="/accounts/new/" hx-target="#board" hx-swap="outerHTML">Add an Account' in page
 
 
-def test_imports_coverage_before_any_account_says_each_statement_adds_its_account(logged_in_client):
+def test_imports_coverage_before_any_account_says_each_statement_adds_its_account(
+    logged_in_client: Client,
+) -> None:
     heading, sentence, actions = empty_block(logged_in_client.get("/import/").content.decode())
 
     assert heading == "No Accounts yet"
@@ -57,7 +63,7 @@ def test_imports_coverage_before_any_account_says_each_statement_adds_its_accoun
     assert actions == []
 
 
-def test_members_with_only_the_first_admin_asks_to_invite_the_rest(admin_client):
+def test_members_with_only_the_first_admin_asks_to_invite_the_rest(admin_client: Client) -> None:
     page = admin_client.get("/members/").content.decode()
 
     heading, sentence, actions = empty_block(page)
@@ -67,7 +73,9 @@ def test_members_with_only_the_first_admin_asks_to_invite_the_rest(admin_client)
     assert '<li class="member-row">' in page  # the one row stays
 
 
-def test_members_role_cards_swapped_in_alone_end_with_the_invite_block(admin_client):
+def test_members_role_cards_swapped_in_alone_end_with_the_invite_block(
+    admin_client: Client,
+) -> None:
     cards = admin_client.get("/members/", HTTP_HX_REQUEST="true").content.decode()
 
     heading, _sentence, _actions = empty_block(cards)
@@ -75,11 +83,13 @@ def test_members_role_cards_swapped_in_alone_end_with_the_invite_block(admin_cli
     assert cards.index("Deactivated") < cards.index("empty-block")
 
 
-def test_members_page_shows_the_invite_block_once(admin_client):
+def test_members_page_shows_the_invite_block_once(admin_client: Client) -> None:
     assert admin_client.get("/members/").content.decode().count("empty-block") == 1
 
 
-def test_inviting_a_member_swaps_in_role_cards_without_the_invite_block(admin_client):
+def test_inviting_a_member_swaps_in_role_cards_without_the_invite_block(
+    admin_client: Client,
+) -> None:
     response = admin_client.post(
         "/members/new/", {"name": "Luka Novak", "username": "luka"}, HTTP_HX_REQUEST="true"
     )
@@ -90,8 +100,8 @@ def test_inviting_a_member_swaps_in_role_cards_without_the_invite_block(admin_cl
 
 
 def test_reactivating_a_member_swaps_in_role_cards_without_the_invite_block(
-    admin_client, django_user_model
-):
+    admin_client: Client, django_user_model: type[Member]
+) -> None:
     luka = django_user_model.objects.create_user(
         username="luka", password=PASSWORD, is_active=False
     )
@@ -106,8 +116,8 @@ def test_reactivating_a_member_swaps_in_role_cards_without_the_invite_block(
 
 
 def test_deactivating_the_only_other_member_brings_the_invite_block_back(
-    admin_client, django_user_model
-):
+    admin_client: Client, django_user_model: type[Member]
+) -> None:
     luka = django_user_model.objects.create_user(username="luka", password=PASSWORD)
 
     response = admin_client.post(
@@ -118,13 +128,15 @@ def test_deactivating_the_only_other_member_brings_the_invite_block_back(
     assert heading == "Invite the rest of the Household"
 
 
-def test_members_with_a_second_member_has_no_empty_block(admin_client, django_user_model):
+def test_members_with_a_second_member_has_no_empty_block(
+    admin_client: Client, django_user_model: type[Member]
+) -> None:
     django_user_model.objects.create_user(username="luka", password=PASSWORD)
 
     assert "empty-block" not in admin_client.get("/members/").content.decode()
 
 
-def test_rules_before_any_points_at_make_a_rule(logged_in_client):
+def test_rules_before_any_points_at_make_a_rule(logged_in_client: Client) -> None:
     heading, sentence, actions = empty_block(logged_in_client.get("/rules/").content.decode())
 
     assert heading == "No Rules yet"
@@ -137,7 +149,7 @@ def test_rules_before_any_points_at_make_a_rule(logged_in_client):
     assert actions == [("Write a Rule", "/rules/new/", True)]
 
 
-def test_transactions_before_any_import_says_what_fills_the_page(logged_in_client):
+def test_transactions_before_any_import_says_what_fills_the_page(logged_in_client: Client) -> None:
     heading, sentence, actions = empty_block(
         logged_in_client.get("/transactions/").content.decode()
     )
@@ -153,15 +165,15 @@ def test_transactions_before_any_import_says_what_fills_the_page(logged_in_clien
 @pytest.mark.parametrize(
     "url", ["/accounts/", "/import/", "/members/", "/rules/", "/transactions/"]
 )
-def test_an_empty_page_keeps_its_title_row(admin_client, url):
+def test_an_empty_page_keeps_its_title_row(admin_client: Client, url: str) -> None:
     page = admin_client.get(url).content.decode()
 
     assert re.search(r'<h1 tabindex="-1">[^<]+</h1>', page)
 
 
 def test_a_deactivated_member_doesnt_count_as_the_rest_of_the_household(
-    admin_client, django_user_model
-):
+    admin_client: Client, django_user_model: type[Member]
+) -> None:
     django_user_model.objects.create_user(username="luka", password=PASSWORD, is_active=False)
 
     heading, _sentence, _actions = empty_block(admin_client.get("/members/").content.decode())

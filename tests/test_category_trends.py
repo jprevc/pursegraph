@@ -3,8 +3,10 @@ import re
 from datetime import date
 
 import pytest
+from django.test import Client
 
 from ledger.models import Category
+from members.models import Member
 
 from .conftest import EUR, drill_rows, view_chart, view_table
 
@@ -14,17 +16,17 @@ TODAY = date(2026, 10, 15)
 
 
 @pytest.fixture(autouse=True)
-def today(monkeypatch):
+def today(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("dashboard.periods.today", lambda: TODAY)
 
 
-def category_key(name):
+def category_key(name: str) -> str:
     return str(Category.objects.get(name=name).pk)
 
 
 def test_category_trends_default_to_the_12_months_ending_with_the_last_full_month(
-    logged_in_client, household
-):
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get("/trends/").content.decode()
 
     assert "Category trends" in page
@@ -38,7 +40,9 @@ def test_category_trends_default_to_the_12_months_ending_with_the_last_full_mont
     assert table[2] == ["Awaiting review", *zeros, f"0,00{EUR}", f"12,30{EUR}", f"12,30{EUR}"]
 
 
-def test_the_chart_draws_one_line_per_category(logged_in_client, household):
+def test_the_chart_draws_one_line_per_category(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get("/trends/", {"period": "2026-Q3"}).content.decode()
 
     chart = view_chart(page, "trends")
@@ -56,7 +60,9 @@ def test_the_chart_draws_one_line_per_category(logged_in_client, household):
     assert chart["drill"] == "/trends/transactions/?period=2026-Q3&key="
 
 
-def test_an_explicit_period_overrides_the_default(logged_in_client, household):
+def test_an_explicit_period_overrides_the_default(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get("/trends/", {"period": "2026-Q3"}).content.decode()
 
     assert view_table(page)[0] == [
@@ -68,7 +74,9 @@ def test_an_explicit_period_overrides_the_default(logged_in_client, household):
     ]
 
 
-def test_a_month_shows_the_12_months_ending_with_it(logged_in_client, household):
+def test_a_month_shows_the_12_months_ending_with_it(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get("/trends/", {"period": "2026-09"}).content.decode()
 
     assert "1 Oct 2025 – 30 Sep 2026" in page
@@ -76,14 +84,16 @@ def test_a_month_shows_the_12_months_ending_with_it(logged_in_client, household)
     assert [label for _, selected, label in period_options(page) if selected] == ["Last 12 months"]
 
 
-def table_head(page):
+def table_head(page: str) -> list[str]:
     return [
         html.unescape(c)
         for c in re.findall(r"<th[^>]*>([^<]*)</th>", page.split("<thead>")[1].split("</thead>")[0])
     ]
 
 
-def test_the_tables_month_columns_drop_the_year(logged_in_client, household):
+def test_the_tables_month_columns_drop_the_year(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get("/trends/").content.decode()
 
     assert table_head(page) == [
@@ -93,7 +103,9 @@ def test_the_tables_month_columns_drop_the_year(logged_in_client, household):
     ]
 
 
-def test_a_period_longer_than_a_year_keeps_the_year_in_its_columns(logged_in_client, household):
+def test_a_period_longer_than_a_year_keeps_the_year_in_its_columns(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get(
         "/trends/", {"from": "2025-09-01", "to": "2026-10-31"}
     ).content.decode()
@@ -101,7 +113,9 @@ def test_a_period_longer_than_a_year_keeps_the_year_in_its_columns(logged_in_cli
     assert table_head(page)[1:3] == ["Sep 2025", "Oct 2025"]
 
 
-def test_drill_down_into_a_point_or_a_whole_line(logged_in_client, household):
+def test_drill_down_into_a_point_or_a_whole_line(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     url = "/trends/transactions/"
     params = {"period": "2026-Q3"}
     food = category_key("Food")
@@ -117,20 +131,24 @@ def test_drill_down_into_a_point_or_a_whole_line(logged_in_client, household):
     ]
 
 
-def period_options(page):
+def period_options(page: str) -> list[tuple[str, str, str]]:
     select = re.search(r'<select name="period"[^>]*>(.*?)</select>', page, re.S)
     assert select, "no period selector"
     return re.findall(r'<option value="([^"]*)"( selected)?>([^<]*)</option>', select[1])
 
 
 @pytest.mark.parametrize("url", ["/spending/", "/cashflow/", "/per-member/", "/money-flow/"])
-def test_the_other_views_still_offer_a_month(logged_in_client, household, url):
+def test_the_other_views_still_offer_a_month(
+    logged_in_client: Client, household: dict[str, Member], url: str
+) -> None:
     page = logged_in_client.get(url).content.decode()
 
     assert "Month" in [label for _, _, label in period_options(page)]
 
 
-def test_the_period_selector_offers_no_month(logged_in_client, household):
+def test_the_period_selector_offers_no_month(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get("/trends/").content.decode()
 
     assert [(value, label) for value, _, label in period_options(page)] == [
@@ -141,7 +159,9 @@ def test_the_period_selector_offers_no_month(logged_in_client, household):
     ]
 
 
-def test_a_months_drill_down_reaches_beyond_the_month(logged_in_client, household):
+def test_a_months_drill_down_reaches_beyond_the_month(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     food = category_key("Food")
     rows = drill_rows(logged_in_client, "/trends/transactions/", {"period": "2026-09", "key": food})
 

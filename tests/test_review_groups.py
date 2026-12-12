@@ -4,34 +4,40 @@ from decimal import Decimal
 import pytest
 
 from ledger import review
-from ledger.models import Source, Subcategory, Transaction
+from ledger.models import Account, Source, Subcategory, Transaction
+from ledger.review import Group
+from members.models import Member
 from tests.conftest import make_account
 
 pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
-def accounts(member):
+def accounts(member: Member) -> tuple[Account, Account]:
     return make_account("Ana's Revolut", "revolut", member), make_account(
         "Joint N26", "n26", member
     )
 
 
-def txn(account, day, amount, description, **fields):
+def txn(
+    account: Account, day: date, amount: str, description: str, **fields: object
+) -> Transaction:
     return Transaction.objects.create(
         account=account, date=day, amount=amount, description=description, **fields
     )
 
 
-def sub(category, name):
+def sub(category: str, name: str) -> Subcategory:
     return Subcategory.objects.get(category__name=category, name=name)
 
 
-def described(groups):
+def described(groups: list[Group]) -> list[tuple[str, int]]:
     return [(g.description, g.size) for g in groups]
 
 
-def test_waiting_transactions_with_one_description_form_a_group_newest_group_first(accounts):
+def test_waiting_transactions_with_one_description_form_a_group_newest_group_first(
+    accounts: tuple[Account, Account],
+) -> None:
     revolut, n26 = accounts
     txn(revolut, date(2026, 9, 24), "-11.02", "Bolt.eu")
     txn(n26, date(2026, 10, 2), "-14.90", "Bolt.eu")
@@ -52,7 +58,9 @@ def test_waiting_transactions_with_one_description_form_a_group_newest_group_fir
     assert bolt.total == Decimal("-34.32")
 
 
-def test_an_ambiguous_transfer_side_is_a_group_of_its_own(accounts):
+def test_an_ambiguous_transfer_side_is_a_group_of_its_own(
+    accounts: tuple[Account, Account],
+) -> None:
     revolut, _ = accounts
     txn(revolut, date(2026, 9, 1), "-50", "Savings", is_transfer=True, ambiguous_pairing=True)
     txn(revolut, date(2026, 9, 2), "-50", "Savings")
@@ -63,7 +71,7 @@ def test_an_ambiguous_transfer_side_is_a_group_of_its_own(accounts):
     assert [g.ambiguous for g in groups] == [False, True]
 
 
-def test_a_group_takes_its_newest_suggestion(accounts):
+def test_a_group_takes_its_newest_suggestion(accounts: tuple[Account, Account]) -> None:
     revolut, _ = accounts
     fuel, transport = sub("Transport", "Fuel"), sub("Transport", "Public transport & car sharing")
     txn(revolut, date(2026, 9, 1), "-5", "Bolt.eu", suggested_subcategory=fuel, confidence=0.9)
@@ -79,7 +87,9 @@ def test_a_group_takes_its_newest_suggestion(accounts):
     assert kavarna.suggestion is None
 
 
-def test_last_time_is_the_newest_outcome_of_the_description_outside_the_queue(accounts):
+def test_last_time_is_the_newest_outcome_of_the_description_outside_the_queue(
+    accounts: tuple[Account, Account],
+) -> None:
     revolut, n26 = accounts
     fuel, transport = sub("Transport", "Fuel"), sub("Transport", "Public transport & car sharing")
     txn(revolut, date(2026, 7, 1), "-5", "Bolt.eu", subcategory=transport, source=Source.MANUAL)
@@ -104,7 +114,9 @@ def test_last_time_is_the_newest_outcome_of_the_description_outside_the_queue(ac
     assert (earlier.subcategory, earlier.count) == (transport, 2)
 
 
-def test_last_time_of_a_transfer_and_of_a_new_description(accounts):
+def test_last_time_of_a_transfer_and_of_a_new_description(
+    accounts: tuple[Account, Account],
+) -> None:
     revolut, _ = accounts
     txn(revolut, date(2026, 8, 1), "-50", "To savings", is_transfer=True, source=Source.MANUAL)
     txn(revolut, date(2026, 8, 2), "-50", "Ambiguous", is_transfer=True, ambiguous_pairing=True)
@@ -117,7 +129,7 @@ def test_last_time_of_a_transfer_and_of_a_new_description(accounts):
 
 
 @pytest.fixture
-def covered(accounts, member):
+def covered(accounts: tuple[Account, Account], member: Member) -> tuple[Account, Account]:
     """Statements of both Accounts covering August and September 2026, so both months are Complete."""
     from ledger.models import Statement
 
@@ -136,11 +148,13 @@ def covered(accounts, member):
 
 
 @pytest.fixture
-def today(monkeypatch):
+def today(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("dashboard.periods.today", lambda: date(2026, 10, 17))
 
 
-def test_the_month_completed_is_the_newest_month_decided_into_that_is_complete(covered, today):
+def test_the_month_completed_is_the_newest_month_decided_into_that_is_complete(
+    covered: tuple[Account, Account], today: None
+) -> None:
     revolut, _ = covered
     groceries = sub("Food", "Groceries")
     august = txn(revolut, date(2026, 8, 5), "-5", "A", subcategory=groceries)
@@ -153,7 +167,9 @@ def test_the_month_completed_is_the_newest_month_decided_into_that_is_complete(c
     assert review.completed_month([october.pk]) is None
 
 
-def test_a_month_with_something_still_waiting_is_not_completed(covered, today):
+def test_a_month_with_something_still_waiting_is_not_completed(
+    covered: tuple[Account, Account], today: None
+) -> None:
     revolut, _ = covered
     groceries = sub("Food", "Groceries")
     august = txn(revolut, date(2026, 8, 5), "-5", "A", subcategory=groceries)
@@ -163,7 +179,7 @@ def test_a_month_with_something_still_waiting_is_not_completed(covered, today):
     assert review.completed_month([august.pk, september.pk]) == date(2026, 8, 1)
 
 
-def test_a_month_with_a_gap_is_not_completed(covered, today):
+def test_a_month_with_a_gap_is_not_completed(covered: tuple[Account, Account], today: None) -> None:
     revolut, _ = covered
     revolut.statements.update(period_end=date(2026, 9, 20))
     september = txn(revolut, date(2026, 9, 5), "-5", "S", subcategory=sub("Food", "Groceries"))

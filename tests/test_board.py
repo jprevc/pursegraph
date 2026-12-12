@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from ledger.board import Axis, track
+from ledger.board import Axis, Stretch, track
 from ledger.coverage import DateRange
 
 TODAY = date(2026, 10, 19)
@@ -12,11 +12,11 @@ AUGUST = DateRange(date(2026, 8, 1), date(2026, 8, 31))
 SEPTEMBER = DateRange(date(2026, 9, 1), date(2026, 9, 30))
 
 
-def kinds(stretches):
+def kinds(stretches: list[Stretch]) -> list[tuple[str, DateRange]]:
     return [(s.kind, s.range) for s in stretches]
 
 
-def test_a_track_is_its_covered_stretches_and_gaps_up_to_today():
+def test_a_track_is_its_covered_stretches_and_gaps_up_to_today() -> None:
     stretches = track(Axis(JUNE.start, TODAY), [JUNE, AUGUST], before=[JUNE, AUGUST])
 
     assert kinds(stretches) == [
@@ -28,7 +28,7 @@ def test_a_track_is_its_covered_stretches_and_gaps_up_to_today():
     assert [s.since_last_statement for s in stretches] == [False, False, False, True]
 
 
-def test_the_stretch_this_import_added_is_new():
+def test_the_stretch_this_import_added_is_new() -> None:
     stretches = track(
         Axis(JUNE.start, TODAY),
         [DateRange(JUNE.start, SEPTEMBER.end)],
@@ -41,7 +41,7 @@ def test_the_stretch_this_import_added_is_new():
     ]
 
 
-def test_a_new_stretch_can_fill_a_gap_between_covered_ones():
+def test_a_new_stretch_can_fill_a_gap_between_covered_ones() -> None:
     stretches = track(
         Axis(JUNE.start, TODAY), [DateRange(JUNE.start, AUGUST.end)], before=[JUNE, AUGUST]
     )
@@ -49,7 +49,7 @@ def test_a_new_stretch_can_fill_a_gap_between_covered_ones():
     assert kinds(stretches)[:3] == [("covered", JUNE), ("new", JULY), ("covered", AUGUST)]
 
 
-def test_coverage_up_to_today_leaves_no_gap_since_the_last_statement():
+def test_coverage_up_to_today_leaves_no_gap_since_the_last_statement() -> None:
     covered = DateRange(JUNE.start, TODAY)
 
     assert kinds(track(Axis(JUNE.start, TODAY), [covered], before=[covered])) == [
@@ -57,7 +57,7 @@ def test_coverage_up_to_today_leaves_no_gap_since_the_last_statement():
     ]
 
 
-def test_stretches_are_placed_on_the_axis_up_to_the_end_of_today():
+def test_stretches_are_placed_on_the_axis_up_to_the_end_of_today() -> None:
     axis = Axis(date(2026, 1, 1), date(2026, 1, 10))
 
     [first, gap] = track(axis, [DateRange(date(2026, 1, 1), date(2026, 1, 4))], before=[])
@@ -66,7 +66,7 @@ def test_stretches_are_placed_on_the_axis_up_to_the_end_of_today():
     assert (gap.left, gap.width) == (40, 60)
 
 
-def test_a_gap_of_whole_months_is_labelled_by_its_months_else_by_its_days():
+def test_a_gap_of_whole_months_is_labelled_by_its_months_else_by_its_days() -> None:
     axis = Axis(JUNE.start, TODAY)
     [_, july, _, since] = track(axis, [JUNE, AUGUST], before=[JUNE, AUGUST])
     [_, two_months, _, _] = track(axis, [JUNE, SEPTEMBER], before=[JUNE, SEPTEMBER])
@@ -80,7 +80,7 @@ def test_a_gap_of_whole_months_is_labelled_by_its_months_else_by_its_days():
     assert since.label == "49 d"
 
 
-def test_the_axis_marks_quarters_and_names_the_year_at_january():
+def test_the_axis_marks_quarters_and_names_the_year_at_january() -> None:
     axis = Axis(date(2025, 2, 10), TODAY)
 
     assert [(t.label, t.is_year) for t in axis.ticks()] == [
@@ -94,7 +94,7 @@ def test_the_axis_marks_quarters_and_names_the_year_at_january():
     ]
 
 
-def test_each_stretch_says_what_it_is():
+def test_each_stretch_says_what_it_is() -> None:
     stretches = track(Axis(JUNE.start, TODAY), [JUNE, SEPTEMBER], before=[JUNE])
 
     assert [s.said for s in stretches] == [
@@ -105,7 +105,7 @@ def test_each_stretch_says_what_it_is():
     ]
 
 
-def test_a_statement_running_past_today_stops_at_the_end_of_the_axis():
+def test_a_statement_running_past_today_stops_at_the_end_of_the_axis() -> None:
     axis = Axis(date(2026, 1, 1), date(2026, 1, 10))
 
     [stretch] = track(axis, [DateRange(date(2026, 1, 6), date(2026, 1, 20))], before=[])

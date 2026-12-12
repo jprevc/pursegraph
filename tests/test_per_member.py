@@ -2,8 +2,10 @@ import re
 from datetime import date
 
 import pytest
+from django.test import Client
 
 from ledger.models import Category, Subcategory, Transaction
+from members.models import Member
 
 from .conftest import EUR, drill_rows, view_chart, view_table
 
@@ -13,15 +15,17 @@ TODAY = date(2026, 10, 15)
 
 
 @pytest.fixture(autouse=True)
-def today(monkeypatch):
+def today(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("dashboard.periods.today", lambda: TODAY)
 
 
-def category_key(name):
+def category_key(name: str) -> str:
     return str(Category.objects.get(name=name).pk)
 
 
-def test_per_member_puts_joint_accounts_in_their_own_bucket(logged_in_client, household):
+def test_per_member_puts_joint_accounts_in_their_own_bucket(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get("/per-member/", {"period": "2026-09"}).content.decode()
 
     assert "Per Member" in page
@@ -32,7 +36,9 @@ def test_per_member_puts_joint_accounts_in_their_own_bucket(logged_in_client, ho
     ]
 
 
-def test_each_members_spending_is_split_by_category(logged_in_client, household):
+def test_each_members_spending_is_split_by_category(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get("/per-member/", {"period": "2026-09"}).content.decode()
 
     categories = re.findall(
@@ -48,7 +54,9 @@ def test_each_members_spending_is_split_by_category(logged_in_client, household)
     ]
 
 
-def test_a_member_with_a_full_name_is_shown_by_it(logged_in_client, household):
+def test_a_member_with_a_full_name_is_shown_by_it(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     household["marko"].first_name = "Marko Novak"
     household["marko"].save()
 
@@ -57,7 +65,9 @@ def test_a_member_with_a_full_name_is_shown_by_it(logged_in_client, household):
     assert [row[0] for row in view_table(page)] == ["ana", "Marko Novak", "Joint"]
 
 
-def test_the_chart_stacks_each_members_categories(logged_in_client, household):
+def test_the_chart_stacks_each_members_categories(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     ana, marko = household["ana"].pk, household["marko"].pk
     food = category_key("Food")
     page = logged_in_client.get("/per-member/", {"period": "2026-09"}).content.decode()
@@ -77,7 +87,9 @@ def test_the_chart_stacks_each_members_categories(logged_in_client, household):
     assert chart["drill"] == "/per-member/transactions/?period=2026-09&key="
 
 
-def test_drill_down_into_a_member_or_one_segment(logged_in_client, household):
+def test_drill_down_into_a_member_or_one_segment(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     ana = household["ana"].pk
     url = "/per-member/transactions/"
     params = {"period": "2026-09"}
@@ -93,7 +105,9 @@ def test_drill_down_into_a_member_or_one_segment(logged_in_client, household):
     ) == ["Spar"]
 
 
-def test_a_category_netting_to_a_refund_draws_a_negative_segment(logged_in_client, household):
+def test_a_category_netting_to_a_refund_draws_a_negative_segment(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     shopping = Subcategory.objects.get(category__name="Shopping", name="Other")
     account = Transaction.objects.get(description="Shoe shop").account
     Transaction.objects.create(

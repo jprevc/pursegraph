@@ -9,13 +9,16 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from pytest_django.live_server_helper import LiveServer
 
 from ledger import api_tokens, webhooks
 from ledger.models import ApiToken, Source, Transaction, Webhook
+from members.models import Member
 from tests.conftest import finish_deliveries, subcategory_id
 from tests.test_rules import make_transaction
 
@@ -35,13 +38,13 @@ class FakeOllama:
     """An HTTP server answering Ollama's /api/chat with a scripted Subcategory and probability per Transaction
     description, spelled out in `logprobs` as Ollama does; `status` other than 200 makes it fail."""
 
-    def __init__(self, answers):
+    def __init__(self, answers: dict[str, tuple[str, float]]) -> None:
         self.answers = answers
         self.status = 200
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
-            def do_POST(self):
+            def do_POST(self) -> None:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 if self.path != "/api/chat" or fake.status != 200:
                     self.send_response(fake.status if fake.status != 200 else 404)
@@ -67,7 +70,7 @@ class FakeOllama:
                 self.end_headers()
                 self.wfile.write(reply)
 
-            def log_message(self, *args):
+            def log_message(self, *args: object) -> None:
                 pass
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -84,7 +87,7 @@ ANSWERS = {
 
 
 @pytest.fixture
-def ollama():
+def ollama() -> Iterator[FakeOllama]:
     fake = FakeOllama(ANSWERS)
     yield fake
     fake.server.shutdown()
@@ -92,12 +95,14 @@ def ollama():
 
 
 @pytest.fixture
-def start(live_server, django_user_model, ollama):
+def start(
+    live_server: LiveServer, django_user_model: type[Member], ollama: FakeOllama
+) -> Iterator[Callable[[], str]]:
     """Starts the example as its script does, with a token of its own, and waits for its first fetch; returns the
     URL its Webhook is at."""
     servers = []
 
-    def start():
+    def start() -> str:
         admin = django_user_model.objects.create_user(username="bor", is_admin=True)
         record, token = api_tokens.create("Qwen on the NAS", admin)
         server = example.start(
@@ -120,14 +125,14 @@ def start(live_server, django_user_model, ollama):
         server.server_close()
 
 
-def eventually(condition, timeout=10):
+def eventually(condition: Callable[[], object], timeout: int = 10) -> None:
     deadline = time.monotonic() + timeout
     while not condition():
         assert time.monotonic() < deadline, "timed out"
         time.sleep(0.05)
 
 
-def suggested(description):
+def suggested(description: str) -> tuple[int | None, float | None, str]:
     """The Subcategory a Suggestion set or preselected for the Transaction, with its confidence and source."""
     transaction = Transaction.objects.get(description=description)
     return (
@@ -137,12 +142,14 @@ def suggested(description):
     )
 
 
-def has_suggestion(description):
+def has_suggestion(description: str) -> bool:
     return Transaction.objects.get(description=description).confidence is not None
 
 
 @live
-def test_on_start_it_suggests_for_the_transactions_already_waiting(start):
+def test_on_start_it_suggests_for_the_transactions_already_waiting(
+    start: Callable[[], str],
+) -> None:
     make_transaction("Corner Shop")
     make_transaction("Hiša kave")
 
@@ -161,17 +168,17 @@ def test_on_start_it_suggests_for_the_transactions_already_waiting(start):
     )
 
 
-def webhook_at(url):
+def webhook_at(url: str) -> Webhook:
     return Webhook.objects.create(name="Qwen on the NAS", url=url)
 
 
-def last_outcome(webhook):
+def last_outcome(webhook: Webhook) -> tuple[str, int | None]:
     webhook.refresh_from_db()
     return webhook.last_outcome, webhook.last_status
 
 
 @live
-def test_a_webhook_makes_it_suggest_for_what_is_waiting_now(start):
+def test_a_webhook_makes_it_suggest_for_what_is_waiting_now(start: Callable[[], str]) -> None:
     webhook = webhook_at(f"{start()}/{SECRET}")
     make_transaction("Corner Shop")
 
@@ -184,7 +191,9 @@ def test_a_webhook_makes_it_suggest_for_what_is_waiting_now(start):
 
 
 @live
-def test_a_webhook_at_another_path_is_not_found_and_starts_nothing(start):
+def test_a_webhook_at_another_path_is_not_found_and_starts_nothing(
+    start: Callable[[], str],
+) -> None:
     url = start()
     make_transaction("Corner Shop")
     wrong = webhook_at(f"{url}/not-the-secret")
@@ -200,7 +209,9 @@ def test_a_webhook_at_another_path_is_not_found_and_starts_nothing(start):
 
 
 @live
-def test_a_failed_call_ends_the_run_and_the_next_webhook_tries_again(start, ollama, capsys):
+def test_a_failed_call_ends_the_run_and_the_next_webhook_tries_again(
+    start: Callable[[], str], ollama: FakeOllama, capsys: pytest.CaptureFixture[str]
+) -> None:
     url = start()
     ollama.status = 500
     make_transaction("Corner Shop")
@@ -215,13 +226,13 @@ def test_a_failed_call_ends_the_run_and_the_next_webhook_tries_again(start, olla
     eventually(lambda: has_suggestion("Corner Shop"))
 
 
-def test_runs_never_overlap_and_one_asked_for_meanwhile_follows():
+def test_runs_never_overlap_and_one_asked_for_meanwhile_follows() -> None:
     started, release = threading.Semaphore(0), threading.Event()
     running: list[bool] = []
     overlapped: list[bool] = []
     runs: list[bool] = []
 
-    def work():
+    def work() -> None:
         if running:
             overlapped.append(True)
         running.append(True)
@@ -242,11 +253,11 @@ def test_runs_never_overlap_and_one_asked_for_meanwhile_follows():
     assert (len(runs), overlapped) == (2, [])
 
 
-def tokens(*pieces):
+def tokens(*pieces: tuple[str, float]) -> list[dict[str, float | str]]:
     return [{"token": text, "logprob": logprob} for text, logprob in pieces]
 
 
-def test_confidence_is_the_product_of_the_answers_token_probabilities():
+def test_confidence_is_the_product_of_the_answers_token_probabilities() -> None:
     logprobs = tokens(
         ('{"', -0.5),
         ('subcategory":"', -0.2),
@@ -259,23 +270,29 @@ def test_confidence_is_the_product_of_the_answers_token_probabilities():
     assert example.answer_confidence(logprobs, "Food > Groceries") == pytest.approx(0.36)
 
 
-def test_confidence_counts_a_token_straddling_the_answer():
+def test_confidence_counts_a_token_straddling_the_answer() -> None:
     logprobs = tokens(('{"subcategory":"Food', math.log(0.5)), (' > Other"}', math.log(0.5)))
 
     assert example.answer_confidence(logprobs, "Food > Other") == pytest.approx(0.25)
 
 
-def test_an_answer_not_found_in_the_tokens_has_no_confidence():
+def test_an_answer_not_found_in_the_tokens_has_no_confidence() -> None:
     assert example.answer_confidence(tokens(("{}", 0.0)), "Food > Groceries") == 0.0
 
 
-def modules_imported(code, *args):
+def modules_imported(code: str, *args: Path) -> set[str]:
     """The modules loaded after running `code` in a Python of its own."""
-    run = [sys.executable, "-I", "-c", f"import sys; {code}; print(*sys.modules)", *args]
+    run: list[str | Path] = [
+        sys.executable,
+        "-I",
+        "-c",
+        f"import sys; {code}; print(*sys.modules)",
+        *args,
+    ]
     return set(subprocess.run(run, capture_output=True, text=True, check=True).stdout.split())
 
 
-def test_it_uses_only_the_standard_library():
+def test_it_uses_only_the_standard_library() -> None:
     imported = modules_imported("import runpy; runpy.run_path(sys.argv[1])", EXAMPLE)
 
     added = imported - modules_imported("pass")
