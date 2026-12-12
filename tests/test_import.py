@@ -4,9 +4,12 @@ from pathlib import Path
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client
 
+from members.models import Member
 from tests.conftest import (
     EUR,
+    Response,
     assert_nothing_stored,
     board_row,
     make_account,
@@ -20,13 +23,18 @@ FIXTURE = (Path(__file__).parent / "fixtures" / "revolut.csv").read_bytes()
 FILENAME = "account-statement_2026-06-01_2026-06-11.csv"
 
 
-def upload(client, content=FIXTURE, filename=FILENAME, **data):
+def upload(
+    client: Client,
+    content: bytes = FIXTURE,
+    filename: str = FILENAME,
+    **data: str | int | list[int],
+) -> Response:
     data.setdefault("account", "new")
     data.setdefault("new_account_name", "Ana's Revolut")
     return client.post("/import/", {"file": SimpleUploadedFile(filename, content), **data})
 
 
-def test_import_into_a_new_revolut_account_shows_the_summary(logged_in_client):
+def test_import_into_a_new_revolut_account_shows_the_summary(logged_in_client: Client) -> None:
     response = upload(logged_in_client)
 
     assert response.status_code == 200
@@ -38,7 +46,7 @@ def test_import_into_a_new_revolut_account_shows_the_summary(logged_in_client):
     assert "1 card payment still pending or declined, left out" in row
 
 
-def test_imported_statement_is_listed_under_its_account(logged_in_client):
+def test_imported_statement_is_listed_under_its_account(logged_in_client: Client) -> None:
     upload(logged_in_client)
 
     row = board_row(logged_in_client.get("/import/").content.decode(), "Ana's Revolut")
@@ -49,7 +57,7 @@ def test_imported_statement_is_listed_under_its_account(logged_in_client):
     assert "New:" not in row  # only right after the import
 
 
-def test_imported_transactions_appear_in_the_transactions_view(logged_in_client):
+def test_imported_transactions_appear_in_the_transactions_view(logged_in_client: Client) -> None:
     upload(logged_in_client)
 
     page = logged_in_client.get("/transactions/").content.decode()
@@ -66,7 +74,7 @@ def test_imported_transactions_appear_in_the_transactions_view(logged_in_client)
     assert "Bakery" not in page  # pending
 
 
-def test_the_import_page_names_every_supported_format(logged_in_client):
+def test_the_import_page_names_every_supported_format(logged_in_client: Client) -> None:
     page = logged_in_client.get("/import/").content.decode()
 
     assert (
@@ -75,13 +83,13 @@ def test_the_import_page_names_every_supported_format(logged_in_client):
     )
 
 
-def test_sidebar_links_to_transactions(logged_in_client):
+def test_sidebar_links_to_transactions(logged_in_client: Client) -> None:
     upload(logged_in_client)
 
     assert b'href="/transactions/"' in logged_in_client.get("/").content
 
 
-def test_the_original_file_is_stored(logged_in_client, statement_files):
+def test_the_original_file_is_stored(logged_in_client: Client, statement_files: Path) -> None:
     upload(logged_in_client)
 
     [stored] = statement_files.rglob("*.csv")
@@ -89,7 +97,7 @@ def test_the_original_file_is_stored(logged_in_client, statement_files):
     assert stored.read_bytes() == FIXTURE
 
 
-def test_reuploading_the_same_file_is_rejected(logged_in_client):
+def test_reuploading_the_same_file_is_rejected(logged_in_client: Client) -> None:
     upload(logged_in_client)
 
     response = upload(logged_in_client, filename="renamed.csv", new_account_name="Second")
@@ -104,8 +112,8 @@ def test_reuploading_the_same_file_is_rejected(logged_in_client):
 
 
 def test_statement_whose_balances_dont_add_up_is_rejected_with_a_diagnosis(
-    logged_in_client, statement_files
-):
+    logged_in_client: Client, statement_files: Path
+) -> None:
     # Drop the refund row: the balances after it no longer follow from the rows.
     content = b"\n".join(line for line in FIXTURE.split(b"\n") if b"Card Refund" not in line)
 
@@ -124,7 +132,9 @@ def test_statement_whose_balances_dont_add_up_is_rejected_with_a_diagnosis(
     assert_nothing_stored(logged_in_client, statement_files)
 
 
-def test_statement_with_an_unsupported_row_is_rejected(logged_in_client, statement_files):
+def test_statement_with_an_unsupported_row_is_rejected(
+    logged_in_client: Client, statement_files: Path
+) -> None:
     line = b"Card Payment,Current,2026-06-12 9:00:00,yesterday,Bakery,-3.2,0,EUR,COMPLETED,2149.44"
 
     response = upload(logged_in_client, content=FIXTURE + line + b"\n")
@@ -136,7 +146,7 @@ def test_statement_with_an_unsupported_row_is_rejected(logged_in_client, stateme
     assert_nothing_stored(logged_in_client, statement_files)
 
 
-def test_unknown_file_type_is_rejected(logged_in_client, statement_files):
+def test_unknown_file_type_is_rejected(logged_in_client: Client, statement_files: Path) -> None:
     response = upload(logged_in_client, filename="statement.xlsx")
 
     page = page_text(response.content.decode())
@@ -145,12 +155,12 @@ def test_unknown_file_type_is_rejected(logged_in_client, statement_files):
     assert_nothing_stored(logged_in_client, statement_files)
 
 
-def upload_without_account(client):
+def upload_without_account(client: Client) -> str:
     """Upload the CSV alone; the response asks for the Account."""
     return client.post("/import/", {"file": SimpleUploadedFile(FILENAME, FIXTURE)}).content.decode()
 
 
-def test_a_csv_asks_for_the_account(logged_in_client):
+def test_a_csv_asks_for_the_account(logged_in_client: Client) -> None:
     page = page_text(upload_without_account(logged_in_client))
 
     assert "Needs you · 1 file Needs an Account" in page
@@ -159,14 +169,14 @@ def test_a_csv_asks_for_the_account(logged_in_client):
     assert "No Transactions yet" in logged_in_client.get("/transactions/").content.decode()
 
 
-def test_with_no_revolut_account_a_new_one_is_preselected(logged_in_client):
+def test_with_no_revolut_account_a_new_one_is_preselected(logged_in_client: Client) -> None:
     page = upload_without_account(logged_in_client)
 
     assert 'value="new" id="id_0_account_new" checked>' in page
     assert 'value="Revolut"' in page
 
 
-def test_the_only_revolut_account_is_preselected(logged_in_client, member):
+def test_the_only_revolut_account_is_preselected(logged_in_client: Client, member: Member) -> None:
     make_account("Joint N26", "n26", member)
     account = make_account("Ana's Revolut", "revolut", member)
 
@@ -179,7 +189,9 @@ def test_the_only_revolut_account_is_preselected(logged_in_client, member):
     assert "Joint N26" not in choose
 
 
-def test_with_several_revolut_accounts_the_member_must_choose(logged_in_client, member):
+def test_with_several_revolut_accounts_the_member_must_choose(
+    logged_in_client: Client, member: Member
+) -> None:
     make_account("Ana's Revolut", "revolut", member)
     make_account("Bor's Revolut", "revolut", member)
 
@@ -191,7 +203,7 @@ def test_with_several_revolut_accounts_the_member_must_choose(logged_in_client, 
     assert "No Transactions yet" in logged_in_client.get("/transactions/").content.decode()
 
 
-def test_import_into_an_existing_revolut_account(logged_in_client, member):
+def test_import_into_an_existing_revolut_account(logged_in_client: Client, member: Member) -> None:
     make_account("Ana's Revolut", "revolut", member)
     account = make_account("Bor's Revolut", "revolut", member)
 
@@ -202,7 +214,9 @@ def test_import_into_an_existing_revolut_account(logged_in_client, member):
     assert {account for _d, account, _t, _x in transaction_rows(page)} == {"Bor's Revolut"}
 
 
-def test_statement_bank_must_match_the_account_bank(logged_in_client, member, statement_files):
+def test_statement_bank_must_match_the_account_bank(
+    logged_in_client: Client, member: Member, statement_files: Path
+) -> None:
     account = make_account("Joint N26", "n26", member)
 
     response = upload(logged_in_client, account=str(account.pk))
@@ -213,20 +227,24 @@ def test_statement_bank_must_match_the_account_bank(logged_in_client, member, st
     assert not list(statement_files.rglob("*.*"))
 
 
-def test_a_new_account_needs_a_name(logged_in_client, statement_files):
+def test_a_new_account_needs_a_name(logged_in_client: Client, statement_files: Path) -> None:
     response = upload(logged_in_client, new_account_name="  ")
 
     assert "Name the new Account." in response.content.decode()
     assert_nothing_stored(logged_in_client, statement_files)
 
 
-def test_dashboard_stops_asking_for_the_first_statement_after_an_import(logged_in_client):
+def test_dashboard_stops_asking_for_the_first_statement_after_an_import(
+    logged_in_client: Client,
+) -> None:
     upload(logged_in_client)
 
     assert b"Set up the Household" not in logged_in_client.get("/").content
 
 
-def test_an_htmx_import_swaps_in_the_region_and_announces_the_result(logged_in_client):
+def test_an_htmx_import_swaps_in_the_region_and_announces_the_result(
+    logged_in_client: Client,
+) -> None:
     response = logged_in_client.post(
         "/import/",
         {
@@ -246,7 +264,9 @@ def test_an_htmx_import_swaps_in_the_region_and_announces_the_result(logged_in_c
     assert announced == "8 Transactions imported from 1 file. 6 wait for review"
 
 
-def test_a_new_account_gets_the_owners_chosen(logged_in_client, member, django_user_model):
+def test_a_new_account_gets_the_owners_chosen(
+    logged_in_client: Client, member: Member, django_user_model: type[Member]
+) -> None:
     bor = django_user_model.objects.create_user(username="bor", first_name="Bor", last_name="Novak")
 
     response = upload(logged_in_client, owners=[member.pk, bor.pk])
@@ -254,7 +274,9 @@ def test_a_new_account_gets_the_owners_chosen(logged_in_client, member, django_u
     assert "Revolut · ana, Bor Novak" in board_row(response.content.decode(), "Ana's Revolut")
 
 
-def test_an_account_that_takes_no_statements_says_so_in_place_of_a_track(logged_in_client, member):
+def test_an_account_that_takes_no_statements_says_so_in_place_of_a_track(
+    logged_in_client: Client, member: Member
+) -> None:
     make_account("Ana's savings", "other", member, ["SI56020100001234582"])
     upload(logged_in_client)
 
@@ -264,7 +286,7 @@ def test_an_account_that_takes_no_statements_says_so_in_place_of_a_track(logged_
     assert "1 Statement" not in row
 
 
-def test_an_htmx_post_without_files_announces_why(logged_in_client):
+def test_an_htmx_post_without_files_announces_why(logged_in_client: Client) -> None:
     response = logged_in_client.post("/import/", {}, headers={"HX-Request": "true"})
 
     assert json.loads(response["HX-Trigger"])["announce"] == "Choose a Statement file."

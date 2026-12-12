@@ -4,9 +4,11 @@ import re
 from datetime import date
 
 import pytest
+from django.test import Client
 
 from ledger.models import Account, Category, Subcategory, Transaction
-from tests.conftest import EUR, transaction_id
+from members.models import Member
+from tests.conftest import EUR, Params, request_params, transaction_id
 from tests.test_import import upload
 
 pytestmark = pytest.mark.django_db
@@ -23,12 +25,12 @@ ALL = [
 ]
 
 
-def shown(client, **params):
+def shown(client: Client, **params: str | int) -> list[str]:
     page = client.get("/transactions/", params).content.decode()
     return [description for description in ALL if f">{description}<" in page]
 
 
-def test_search_matches_the_description_ignoring_case_and_accents(logged_in_client):
+def test_search_matches_the_description_ignoring_case_and_accents(logged_in_client: Client) -> None:
     upload(logged_in_client)
 
     assert shown(logged_in_client, q="corner") == ["Corner Shop", "Fee: Corner Shop"]
@@ -36,14 +38,14 @@ def test_search_matches_the_description_ignoring_case_and_accents(logged_in_clie
     assert shown(logged_in_client, q="ŽALEC") == ["Mercator Žalec"]
 
 
-def test_search_matches_the_counterparty(logged_in_client):
+def test_search_matches_the_counterparty(logged_in_client: Client) -> None:
     upload(logged_in_client)
     Transaction.objects.filter(description="Hiša kave").update(counterparty_name="Kavarna d.o.o.")
 
     assert shown(logged_in_client, q="kavarna") == ["Hiša kave"]
 
 
-def test_filter_by_account(logged_in_client):
+def test_filter_by_account(logged_in_client: Client) -> None:
     upload(logged_in_client)
     other = Account.objects.create(name="Bor's N26", bank="n26")
     Transaction.objects.filter(description="Čevljar").update(account=other)
@@ -51,7 +53,7 @@ def test_filter_by_account(logged_in_client):
     assert shown(logged_in_client, account=other.pk) == ["Čevljar"]
 
 
-def test_filter_by_outcome(logged_in_client):
+def test_filter_by_outcome(logged_in_client: Client) -> None:
     upload(logged_in_client)
     logged_in_client.post(
         f"/transactions/{transaction_id('To Janez Kranjc')}/outcome/", {"outcome": "transfer"}
@@ -73,7 +75,7 @@ def test_filter_by_outcome(logged_in_client):
     assert shown(logged_in_client, outcome=f"subcategory-{groceries.pk}") == ["Mercator Žalec"]
 
 
-def test_filters_combine_and_stay_filled_in(logged_in_client):
+def test_filters_combine_and_stay_filled_in(logged_in_client: Client) -> None:
     upload(logged_in_client)
 
     page = logged_in_client.get(
@@ -86,7 +88,7 @@ def test_filters_combine_and_stay_filled_in(logged_in_client):
     assert re.search(r'id="f-outcome-unresolved"[^>]*aria-pressed="true"', page)
 
 
-def test_no_matches_says_so(logged_in_client):
+def test_no_matches_says_so(logged_in_client: Client) -> None:
     upload(logged_in_client)
 
     page = logged_in_client.get("/transactions/", {"q": "nothing like this"}).content.decode()
@@ -95,7 +97,7 @@ def test_no_matches_says_so(logged_in_client):
     assert "Set up the Household" not in page
 
 
-def test_long_lists_are_paged_25_at_a_time_newest_first(logged_in_client):
+def test_long_lists_are_paged_25_at_a_time_newest_first(logged_in_client: Client) -> None:
     account = Account.objects.create(name="Joint N26", bank="n26")
     Transaction.objects.bulk_create(
         Transaction(
@@ -105,7 +107,7 @@ def test_long_lists_are_paged_25_at_a_time_newest_first(logged_in_client):
     )
 
     first = logged_in_client.get("/transactions/").content.decode()
-    third = logged_in_client.get("/transactions/", {"page": 3, "q": "row"}).content.decode()
+    third = logged_in_client.get("/transactions/", request_params(page=3, q="row")).content.decode()
     last = logged_in_client.get("/transactions/", {"page": 5}).content.decode()
 
     assert first.count('<tr id="transaction-') == 25
@@ -119,13 +121,13 @@ def test_long_lists_are_paged_25_at_a_time_newest_first(logged_in_client):
     assert re.search(r'aria-disabled="true">.*Next', last)
 
 
-def page_numbers(page):
+def page_numbers(page: str) -> list[str]:
     pager = re.search(r'<span class="nums">(.*?)</span>\s*<span class="range', page, re.S)
     assert pager
     return re.findall(r">(\d+|…)</", pager[1])
 
 
-def test_the_pager_elides_the_pages_far_from_the_current_one(logged_in_client):
+def test_the_pager_elides_the_pages_far_from_the_current_one(logged_in_client: Client) -> None:
     account = Account.objects.create(name="Joint N26", bank="n26")
     Transaction.objects.bulk_create(
         Transaction(account=account, date=date(2026, 1, 1), amount=-1, description=f"Row {i}")
@@ -137,7 +139,9 @@ def test_the_pager_elides_the_pages_far_from_the_current_one(logged_in_client):
     assert page_numbers(page) == ["1", "…", "5", "6", "7", "…", "12"]
 
 
-def test_the_summary_counts_and_totals_and_names_the_filters(logged_in_client, household):
+def test_the_summary_counts_and_totals_and_names_the_filters(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get(
         "/transactions/", {"period": "2026-09", "outcome": "unresolved"}
     ).content.decode()
@@ -149,7 +153,9 @@ def test_the_summary_counts_and_totals_and_names_the_filters(logged_in_client, h
     assert "<title>Transactions · September 2026 · Awaiting review · Pursegraph</title>" in page
 
 
-def test_the_summary_names_what_decided_them(logged_in_client, household):
+def test_the_summary_names_what_decided_them(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get("/transactions/", {"source": "manual"}).content.decode()
 
     assert text(found(r'<p id="summary".*?</p>', page)).endswith(
@@ -158,7 +164,9 @@ def test_the_summary_names_what_decided_them(logged_in_client, household):
     assert "<title>Transactions · Decided by Member · Pursegraph</title>" in page
 
 
-def test_money_out_and_in_leave_transfers_aside(logged_in_client, household):
+def test_money_out_and_in_leave_transfers_aside(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get("/transactions/", {"period": "2026-09"}).content.decode()
 
     summary = text(found(r'<p id="summary".*?</p>', page))
@@ -166,20 +174,22 @@ def test_money_out_and_in_leave_transfers_aside(logged_in_client, household):
     assert summary.startswith(f"12 Transactions · 292,30{EUR} out · 3.580,00{EUR} in")
 
 
-def found(pattern, page, group=0):
+def found(pattern: str, page: str, group: int = 0) -> str:
     """What `pattern` finds in `page` (`.` matching newlines too), or its `group`."""
     match = re.search(pattern, page, re.S)
     assert match, f"nothing matches {pattern!r}"
     return match[group]
 
 
-def text(fragment):
+def text(fragment: str) -> str:
     return re.sub(r"[ \t\n]+", " ", html.unescape(re.sub(r"<[^>]+>", " ", fragment))).strip()
 
 
-def test_each_facet_option_shows_its_count_with_the_others_held(logged_in_client, household):
+def test_each_facet_option_shows_its_count_with_the_others_held(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get(
-        "/transactions/", {"period": "2026-09", "member": household["marko"].pk}
+        "/transactions/", request_params(period="2026-09", member=household["marko"].pk)
     ).content.decode()
 
     assert option(page, "f-period-2026-09") == ("September 2026", "3", "true")
@@ -188,7 +198,7 @@ def test_each_facet_option_shows_its_count_with_the_others_held(logged_in_client
     assert option(page, "f-outcome-transfer") == ("Transfer", "0", "false")
 
 
-def option(page, id):
+def option(page: str, id: str) -> tuple[str, str, str]:
     """A facet option's label, count and whether it is pressed."""
     button = re.search(
         rf'<button[^>]*id="{id}"[^>]*aria-pressed="(\w+)">(.*?)</button>', page, re.S
@@ -199,8 +209,8 @@ def option(page, id):
 
 
 def test_a_chosen_category_opens_its_subcategories_and_picking_it_again_clears_it(
-    logged_in_client, household
-):
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     food = Category.objects.get(name="Food")
     groceries = Subcategory.objects.get(category=food, name="Groceries")
 
@@ -215,7 +225,9 @@ def test_a_chosen_category_opens_its_subcategories_and_picking_it_again_clears_i
     assert 'name="outcome"' not in chosen
 
 
-def test_a_facet_swap_announces_the_count_and_pushes_a_tidy_address(logged_in_client, household):
+def test_a_facet_swap_announces_the_count_and_pushes_a_tidy_address(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     response = logged_in_client.get(
         "/transactions/",
         {"period": "2026-09", "dir": "", "min": "", "q": ""},
@@ -228,7 +240,7 @@ def test_a_facet_swap_announces_the_count_and_pushes_a_tidy_address(logged_in_cl
     assert '<div class="tabbar"' not in response.content.decode()
 
 
-def test_the_pager_announces_the_page(logged_in_client):
+def test_the_pager_announces_the_page(logged_in_client: Client) -> None:
     account = Account.objects.create(name="Joint N26", bank="n26")
     Transaction.objects.bulk_create(
         Transaction(account=account, date=date(2026, 1, 1), amount=-1, description=f"Row {i}")
@@ -247,7 +259,9 @@ def test_the_pager_announces_the_page(logged_in_client):
     assert json.loads(response["HX-Trigger"]) == {"announce": "Page 2 of 3, 26–50 of 60"}
 
 
-def test_decided_just_now_is_named_and_cleared_with_the_filters(logged_in_client, household):
+def test_decided_just_now_is_named_and_cleared_with_the_filters(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     pks = list(Transaction.objects.filter(date__month=9).values_list("pk", flat=True)[:3])
 
     page = logged_in_client.get(
@@ -259,10 +273,12 @@ def test_decided_just_now_is_named_and_cleared_with_the_filters(logged_in_client
     assert 'class="clear-filters" href="/transactions/?dashboard=period%3D2026-09"' in page
 
 
-def test_a_drill_downs_link_opens_transactions_with_a_breadcrumb_back(logged_in_client, household):
+def test_a_drill_downs_link_opens_transactions_with_a_breadcrumb_back(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     food = Category.objects.get(name="Food")
     drill = logged_in_client.get(
-        "/spending/transactions/", {"period": "2026-09", "category": food.pk}
+        "/spending/transactions/", request_params(period="2026-09", category=food.pk)
     ).content.decode()
     link = re.search(r'<a class="all" href="([^"]+)"[^>]*>([^<]*)</a>', drill)
 
@@ -274,17 +290,21 @@ def test_a_drill_downs_link_opens_transactions_with_a_breadcrumb_back(logged_in_
     assert page.count('<tr id="transaction-') == 3
 
 
-def test_the_breadcrumb_goes_once_the_period_member_or_outcome_changes(logged_in_client, household):
+def test_the_breadcrumb_goes_once_the_period_member_or_outcome_changes(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     food = Category.objects.get(name="Food")
-    base = {
+    base: Params = {
         "period": "2026-09",
         "outcome": f"category-{food.pk}",
         "view": "spending",
         "mark": food.pk,
     }
 
-    def crumbed(**changes):
-        page = logged_in_client.get("/transactions/", {**base, **changes}).content.decode()
+    def crumbed(**changes: str | int) -> bool:
+        page = logged_in_client.get(
+            "/transactions/", request_params(**base, **changes)
+        ).content.decode()
         return '<nav class="crumbs"' in page
 
     assert crumbed()
@@ -295,7 +315,9 @@ def test_the_breadcrumb_goes_once_the_period_member_or_outcome_changes(logged_in
     assert 'name="view"' in found(r'<form class="facet amount".*?</form>', page)
 
 
-def test_a_rows_source_caption_gives_its_specific_reason_as_a_title(logged_in_client):
+def test_a_rows_source_caption_gives_its_specific_reason_as_a_title(
+    logged_in_client: Client,
+) -> None:
     account = Account.objects.create(name="Joint N26", bank="n26")
     groceries = Subcategory.objects.get(category__name="Food", name="Groceries")
     Transaction.objects.create(
@@ -312,12 +334,14 @@ def test_a_rows_source_caption_gives_its_specific_reason_as_a_title(logged_in_cl
     assert '<span class="cap" title="A Member chose it.">by hand</span>' in page
 
 
-def decided_facet(page):
+def decided_facet(page: str) -> str:
     """The Decided facet's form, inside."""
     return found(r'<form class="facet"[^>]*aria-labelledby="facet-source">(.*?)</form>', page, 1)
 
 
-def test_decided_by_offers_anything_then_each_way_an_outcome_is_set(logged_in_client, household):
+def test_decided_by_offers_anything_then_each_way_an_outcome_is_set(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get("/transactions/").content.decode()
     facet = decided_facet(page)
 
@@ -332,7 +356,9 @@ def test_decided_by_offers_anything_then_each_way_an_outcome_is_set(logged_in_cl
     ]
 
 
-def test_decided_by_has_one_info_toggle_controlling_its_notes(logged_in_client, household):
+def test_decided_by_has_one_info_toggle_controlling_its_notes(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get("/transactions/").content.decode()
     form = found(r'<form class="facet" id="([^"]+)"[^>]*aria-labelledby="facet-source">', page, 1)
     toggles = re.findall(r"<button[^>]*data-notes[^>]*>", page)
@@ -345,12 +371,14 @@ def test_decided_by_has_one_info_toggle_controlling_its_notes(logged_in_client, 
     assert toggles[0] in found(r'<h3 class="facet-h">(.*?)</h3>', decided_facet(page), 1)
 
 
-def note(page, source):
+def note(page: str, source: str) -> str:
     """The muted explanation under the Decided facet's option for `source`."""
     return text(found(rf'id="f-source-{source}".*?<small>(.*?)</small>', page, 1))
 
 
-def test_the_decided_facet_says_which_transfers_by_iban_and_paired_cover(logged_in_client):
+def test_the_decided_facet_says_which_transfers_by_iban_and_paired_cover(
+    logged_in_client: Client,
+) -> None:
     upload(logged_in_client)
 
     page = logged_in_client.get("/transactions/").content.decode()
@@ -365,7 +393,7 @@ def test_the_decided_facet_says_which_transfers_by_iban_and_paired_cover(logged_
     )
 
 
-def header(page, label):
+def header(page: str, label: str) -> tuple[str | None, str | None, str | None, str]:
     """A table header's sort link, what it says it gives, its arrow and its `aria-sort` ("" if it has none); no
     link, title or arrow if it doesn't sort."""
     thead = found(r"<thead>.*?</thead>", page)
@@ -382,10 +410,10 @@ def header(page, label):
 
 
 def test_the_date_transaction_and_amount_headers_sort_and_a_second_click_flips(
-    logged_in_client, household
-):
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     first = logged_in_client.get(
-        "/transactions/", {"period": "2026-09", "page": 2}
+        "/transactions/", request_params(period="2026-09", page=2)
     ).content.decode()
     by_amount = logged_in_client.get(
         "/transactions/", {"period": "2026-09", "sort": "largest"}
@@ -426,14 +454,18 @@ def test_the_date_transaction_and_amount_headers_sort_and_a_second_click_flips(
     )
 
 
-def test_an_ascending_sort_shows_the_up_arrow(logged_in_client, household):
+def test_an_ascending_sort_shows_the_up_arrow(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get("/transactions/", {"sort": "a-z"}).content.decode()
 
     assert header(page, "Transaction")[2:] == ("up", "ascending")
     assert 'id="f-sort-' not in page
 
 
-def test_the_sort_order_is_kept_by_the_filters_and_isnt_one(logged_in_client, household):
+def test_the_sort_order_is_kept_by_the_filters_and_isnt_one(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get(
         "/transactions/", {"period": "2026-09", "sort": "largest"}
     ).content.decode()
@@ -450,7 +482,7 @@ def test_the_sort_order_is_kept_by_the_filters_and_isnt_one(logged_in_client, ho
     assert "<title>Transactions · September 2026 · Pursegraph</title>" in page
 
 
-def test_the_pager_keeps_the_sort_order(logged_in_client):
+def test_the_pager_keeps_the_sort_order(logged_in_client: Client) -> None:
     account = Account.objects.create(name="Joint N26", bank="n26")
     Transaction.objects.bulk_create(
         Transaction(account=account, date=date(2026, 1, 1), amount=-1 - i, description=f"Row {i}")
@@ -464,7 +496,7 @@ def test_the_pager_keeps_the_sort_order(logged_in_client):
     assert re.search(r'aria-disabled="true">.*Previous', page)
 
 
-def test_a_row_changed_on_a_sorted_page_keeps_to_that_list(logged_in_client):
+def test_a_row_changed_on_a_sorted_page_keeps_to_that_list(logged_in_client: Client) -> None:
     upload(logged_in_client)
     listed = "/transactions/?sort=largest"
 

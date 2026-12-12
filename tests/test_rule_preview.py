@@ -2,22 +2,22 @@
 
 import pytest
 
-from ledger.models import Rule, Source, Subcategory
+from ledger.models import Rule, Source, Subcategory, Transaction
 from ledger.rules import matched_span, preview, taken_above
 from tests.test_rules import make_transaction
 
 pytestmark = pytest.mark.django_db
 
 
-def sub(category, name):
+def sub(category: str, name: str) -> Subcategory:
     return Subcategory.objects.get(category__name=category, name=name)
 
 
-def descriptions(transactions):
+def descriptions(transactions: list[Transaction]) -> list[str]:
     return [t.description for t in transactions]
 
 
-def test_the_preview_groups_matches_by_what_saving_does():
+def test_the_preview_groups_matches_by_what_saving_does() -> None:
     groceries, other = sub("Food", "Groceries"), sub("Food", "Other")
     make_transaction("HOFER waiting")
     make_transaction("HOFER by Categorizer", subcategory=other, source=Source.CATEGORIZER)
@@ -35,7 +35,7 @@ def test_the_preview_groups_matches_by_what_saving_does():
     assert sorted(descriptions(p.keep)) == ["HOFER by hand too", "HOFER by parser"]
 
 
-def test_a_transfer_rule_finds_the_transfers_already_made():
+def test_a_transfer_rule_finds_the_transfers_already_made() -> None:
     make_transaction("Savings", is_transfer=True, source=Source.CATEGORIZER)
 
     p = preview(Rule(description_contains="savings", subcategory=None))
@@ -44,7 +44,7 @@ def test_a_transfer_rule_finds_the_transfers_already_made():
     assert p.change == []
 
 
-def test_without_an_outcome_every_overwritable_match_would_change():
+def test_without_an_outcome_every_overwritable_match_would_change() -> None:
     make_transaction("Shop", subcategory=sub("Food", "Groceries"), source=Source.CATEGORIZER)
     make_transaction("Shop by hand", subcategory=sub("Food", "Other"), source=Source.MANUAL)
 
@@ -55,7 +55,7 @@ def test_without_an_outcome_every_overwritable_match_would_change():
     assert p.set_by_hand == p.already == []
 
 
-def test_a_preview_without_a_condition_matches_nothing():
+def test_a_preview_without_a_condition_matches_nothing() -> None:
     make_transaction("Shop")
 
     p = preview(Rule(subcategory=sub("Food", "Groceries")))
@@ -64,7 +64,7 @@ def test_a_preview_without_a_condition_matches_nothing():
     assert p.change == []
 
 
-def test_the_preview_says_which_rules_it_takes_transactions_over_from():
+def test_the_preview_says_which_rules_it_takes_transactions_over_from() -> None:
     spar = Rule.objects.create(description_contains="spar", subcategory=sub("Food", "Other"))
     for name in ("SPAR 1", "SPAR 2"):
         make_transaction(name, subcategory=spar.subcategory, source=Source.RULE, rule=spar)
@@ -74,7 +74,7 @@ def test_the_preview_says_which_rules_it_takes_transactions_over_from():
     assert p.taken_over == [(spar, 2)]
 
 
-def test_the_source_transaction_comes_first_in_its_group():
+def test_the_source_transaction_comes_first_in_its_group() -> None:
     make_transaction("Shop newest").save()
     source = make_transaction("Shop source")
     source.date = "2020-01-01"
@@ -85,7 +85,7 @@ def test_the_source_transaction_comes_first_in_its_group():
     assert descriptions(p.change)[0] == "Shop source"
 
 
-def test_matches_an_earlier_rule_takes_are_counted_by_that_rule():
+def test_matches_an_earlier_rule_takes_are_counted_by_that_rule() -> None:
     other = sub("Food", "Other")
     spar = Rule.objects.create(description_contains="spar", subcategory=other, position=0)
     fee = Rule.objects.create(description_contains="kasse", subcategory=other, position=1)
@@ -107,5 +107,7 @@ def test_matches_an_earlier_rule_takes_are_counted_by_that_rule():
         ("Hiša kave", "nothing", None),
     ],
 )
-def test_the_matched_text_ignores_case_and_accents(description, contains, span):
+def test_the_matched_text_ignores_case_and_accents(
+    description: str, contains: str, span: tuple[int, int] | None
+) -> None:
     assert matched_span(description, contains) == span

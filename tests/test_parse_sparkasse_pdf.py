@@ -9,7 +9,7 @@ from ledger.parsers import ParseError, Totals, parse_pdf_text
 FIXTURE = (Path(__file__).parent / "fixtures" / "sparkasse.txt").read_text()
 
 
-def test_sparkasse_statement():
+def test_sparkasse_statement() -> None:
     statement = parse_pdf_text(FIXTURE)
 
     assert statement.bank == "sparkasse_si"
@@ -30,7 +30,7 @@ def test_sparkasse_statement():
 FEE = ("Banka Sparkasse, d. d.", "SI56340005000500035")
 
 
-def test_sparkasse_rows():
+def test_sparkasse_rows() -> None:
     rows = parse_pdf_text(FIXTURE).rows
 
     assert [
@@ -88,7 +88,7 @@ def test_sparkasse_rows():
     assert all(r.running_balance is None for r in rows)
 
 
-def test_sparkasse_keeps_the_purpose_and_value_date_in_raw():
+def test_sparkasse_keeps_the_purpose_and_value_date_in_raw() -> None:
     rows = parse_pdf_text(FIXTURE).rows
 
     assert [r.raw["purpose"] for r in rows] == [
@@ -113,7 +113,7 @@ def test_sparkasse_keeps_the_purpose_and_value_date_in_raw():
     ]
 
 
-def replace(old, new):
+def replace(old: str, new: str) -> str:
     assert old in FIXTURE
     return FIXTURE.replace(old, new)
 
@@ -145,21 +145,21 @@ def replace(old, new):
         ("PRILIVI\n", "PRILIVI ALI ODLIVI\n", "PRILIVI ALI ODLIVI"),
     ],
 )
-def test_sparkasse_rejects_an_unrecognised_row(old, new, row):
+def test_sparkasse_rejects_an_unrecognised_row(old: str, new: str, row: str) -> None:
     with pytest.raises(ParseError) as error:
         parse_pdf_text(replace(old, new))
 
     assert str(error.value) == f"unsupported row: {row}"
 
 
-def test_a_pdf_of_another_bank_is_rejected():
+def test_a_pdf_of_another_bank_is_rejected() -> None:
     with pytest.raises(ParseError) as error:
         parse_pdf_text("Bank Statement Nr. 05/2026\n01.05.2026 until 31.05.2026\n")
 
     assert str(error.value) == "This PDF is not a Statement of a supported bank."
 
 
-def test_sparkasse_joins_a_wrapped_iban_even_when_its_first_part_passes_the_checksum():
+def test_sparkasse_joins_a_wrapped_iban_even_when_its_first_part_passes_the_checksum() -> None:
     # LT IBANs have 20 characters; both "LT40325000000000002" and "LT403250000000000028" pass mod-97.
     text = replace(
         "10.09.2026 LT63325000123456789 Prenos sredstev\n0\n",
@@ -199,14 +199,14 @@ def test_sparkasse_joins_a_wrapped_iban_even_when_its_first_part_passes_the_chec
         ),
     ],
 )
-def test_sparkasse_rejects_statement_text_inside_a_row(old, new, row):
+def test_sparkasse_rejects_statement_text_inside_a_row(old: str, new: str, row: str) -> None:
     with pytest.raises(ParseError) as error:
         parse_pdf_text(replace(old, new))
 
     assert str(error.value) == f"unsupported row: {row}"
 
 
-def test_sparkasse_reads_a_flik_payment_to_a_phone_number():
+def test_sparkasse_reads_a_flik_payment_to_a_phone_number() -> None:
     # A Flik payment to a mobile number prints the number where the IBAN would be.
     text = replace(
         "02.09.2026 SI56020100001234582 Flik plačilo",
@@ -220,7 +220,7 @@ def test_sparkasse_reads_a_flik_payment_to_a_phone_number():
     assert row.raw["purpose"] == "Flik plačilo"
 
 
-def test_sparkasse_dates_a_row_booked_after_the_period_by_its_value_date():
+def test_sparkasse_dates_a_row_booked_after_the_period_by_its_value_date() -> None:
     # The month's NetStik fee can be booked the day after the period ends, yet the bank counts it
     # in the Statement's closing balance; its value date is still inside the period.
     text = replace(
@@ -234,7 +234,7 @@ def test_sparkasse_dates_a_row_booked_after_the_period_by_its_value_date():
     assert row.raw["booking_date"] == "2026-10-01"
 
 
-def test_sparkasse_dates_a_row_booked_before_the_period_on_its_first_day():
+def test_sparkasse_dates_a_row_booked_before_the_period_on_its_first_day() -> None:
     # The previous month's interest can be booked on its last day, yet only this Statement lists
     # it and counts it in its balances; its value date is that last day too.
     text = replace(

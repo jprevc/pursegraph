@@ -9,7 +9,7 @@ from ledger.parsers import ParseError, Totals, parse_pdf_text
 FIXTURE = (Path(__file__).parent / "fixtures" / "n26.txt").read_text()
 
 
-def test_n26_statement():
+def test_n26_statement() -> None:
     statement = parse_pdf_text(FIXTURE)
 
     assert statement.bank == "n26"
@@ -25,7 +25,7 @@ def test_n26_statement():
     assert statement.skipped_count == 0
 
 
-def test_n26_rows():
+def test_n26_rows() -> None:
     rows = parse_pdf_text(FIXTURE).rows
 
     assert [
@@ -48,7 +48,7 @@ def test_n26_rows():
     assert all(r.running_balance is None and r.reference == "" for r in rows)
 
 
-def test_n26_keeps_its_category_line_purpose_and_value_date_in_raw():
+def test_n26_keeps_its_category_line_purpose_and_value_date_in_raw() -> None:
     rows = parse_pdf_text(FIXTURE).rows
 
     assert [(r.raw["n26_category"], r.raw["purpose"], r.raw["value_date"]) for r in rows] == [
@@ -69,7 +69,7 @@ def test_n26_keeps_its_category_line_purpose_and_value_date_in_raw():
     ]
 
 
-def test_n26_statement_with_no_rows():
+def test_n26_statement_with_no_rows() -> None:
     text = FIXTURE.split("ZABEC MARKET")[0] + FIXTURE[FIXTURE.index("Overview") :]
     text = text.replace("-1.077,73€", "0,00€").replace("+1.250,00€", "0,00€")
     text = text.replace("+745,21€", "+572,94€")
@@ -80,7 +80,7 @@ def test_n26_statement_with_no_rows():
     assert statement.printed_totals == Totals(money_in=Decimal(0), money_out=Decimal(0))
 
 
-def replace(old, new):
+def replace(old: str, new: str) -> str:
     assert old in FIXTURE
     return FIXTURE.replace(old, new)
 
@@ -129,21 +129,21 @@ def replace(old, new):
         ),
     ],
 )
-def test_n26_rejects_an_unrecognised_row(old, new, row):
+def test_n26_rejects_an_unrecognised_row(old: str, new: str, row: str) -> None:
     with pytest.raises(ParseError) as error:
         parse_pdf_text(replace(old, new))
 
     assert str(error.value) == f"unsupported row: {row}"
 
 
-def test_n26_money_out_printed_as_positive_doesnt_match_the_rows():
+def test_n26_money_out_printed_as_positive_doesnt_match_the_rows() -> None:
     statement = parse_pdf_text(replace("-1.077,73€", "+1.077,73€"))
 
     assert statement.printed_totals is not None
     assert statement.printed_totals.money_out == Decimal("-1077.73")
 
 
-def test_n26_statement_without_an_overview_is_rejected():
+def test_n26_statement_without_an_overview_is_rejected() -> None:
     with pytest.raises(ParseError) as error:
         parse_pdf_text(replace("Previous balance +572,94€\n", ""))
 

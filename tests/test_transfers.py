@@ -6,9 +6,12 @@ from pathlib import Path
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client
 
-from ledger.models import Transaction
+from ledger.models import Account, Transaction
+from members.models import Member
 from tests.conftest import (
+    Response,
     group_caption,
     make_account,
     outcome_shown,
@@ -28,28 +31,33 @@ REVOLUT_IBAN = "LT633250001234567890"
 
 
 @pytest.fixture(autouse=True)
-def pdf_text(monkeypatch):
+def pdf_text(monkeypatch: pytest.MonkeyPatch) -> None:
     """An uploaded "PDF" is the fixture's extracted text itself."""
     monkeypatch.setattr("ledger.parsers.pdf_text.extract_text", lambda content: content.decode())
 
 
 @pytest.fixture
-def sparkasse(member):
+def sparkasse(member: Member) -> Account:
     return make_account("Ana's Sparkasse", "sparkasse_si", member, [SPARKASSE_IBAN])
 
 
 @pytest.fixture
-def revolut(member):
+def revolut(member: Member) -> Account:
     return make_account("Ana's Revolut", "revolut", member, [REVOLUT_IBAN])
 
 
-def import_sparkasse(client):
+def import_sparkasse(client: Client) -> str:
     return client.post(
         "/import/", {"file": SimpleUploadedFile("izpisek.pdf", SPARKASSE.encode())}
     ).content.decode()
 
 
-def import_revolut(client, account, rows, filename="revolut.csv"):
+def import_revolut(
+    client: Client,
+    account: Account,
+    rows: list[tuple[str, str, str]],
+    filename: str = "revolut.csv",
+) -> str:
     return client.post(
         "/import/",
         {
@@ -59,17 +67,19 @@ def import_revolut(client, account, rows, filename="revolut.csv"):
     ).content.decode()
 
 
-def counterpart_of(description):
+def counterpart_of(description: str) -> str | None:
     """The description of the paired other side of the Transaction described `description`, if any."""
     counterpart = Transaction.objects.get(description=description).counterpart
-    return counterpart and counterpart.description
+    return counterpart.description if counterpart else None
 
 
-def transactions_page(client):
+def transactions_page(client: Client) -> str:
     return client.get("/transactions/").content.decode()
 
 
-def test_a_payment_to_a_household_iban_is_a_one_sided_transfer(logged_in_client, sparkasse, member):
+def test_a_payment_to_a_household_iban_is_a_one_sided_transfer(
+    logged_in_client: Client, sparkasse: Account, member: Member
+) -> None:
     make_account("Ana's savings", "other", member, [REVOLUT_IBAN])
 
     summary = import_sparkasse(logged_in_client)
@@ -80,12 +90,14 @@ def test_a_payment_to_a_household_iban_is_a_one_sided_transfer(logged_in_client,
     assert outcome_shown(page, "DARS d.d.") == "Awaiting review"
 
 
-def payment_from_ana(day="2026-09-11"):
+def payment_from_ana(day: str = "2026-09-11") -> list[tuple[str, str, str]]:
     """The Revolut side of the Sparkasse fixture's 1500.00 to Ana's Revolut, with no IBAN on it."""
     return [(day, "Payment from Ana Novak", "1500")]
 
 
-def test_the_other_side_imported_later_is_paired(logged_in_client, sparkasse, revolut):
+def test_the_other_side_imported_later_is_paired(
+    logged_in_client: Client, sparkasse: Account, revolut: Account
+) -> None:
     import_sparkasse(logged_in_client)
 
     summary = import_revolut(logged_in_client, revolut, payment_from_ana())
@@ -98,8 +110,8 @@ def test_the_other_side_imported_later_is_paired(logged_in_client, sparkasse, re
 
 
 def test_a_categorized_side_imported_first_is_converted_when_its_counterpart_arrives(
-    logged_in_client, sparkasse, revolut
-):
+    logged_in_client: Client, sparkasse: Account, revolut: Account
+) -> None:
     logged_in_client.post(
         "/rules/new/",
         {
@@ -124,11 +136,11 @@ def test_a_categorized_side_imported_first_is_converted_when_its_counterpart_arr
 UNKNOWN_SIDE = "Transfer · other side unknown"
 
 
-def review_queue(client):
+def review_queue(client: Client) -> str:
     return client.get("/review/").content.decode()
 
 
-def pairing_options(client, description):
+def pairing_options(client: Client, description: str) -> list[str]:
     """The candidate counterparts the Review queue offers for the group described `description`, opened."""
     page = html.unescape(
         client.get("/review/", {"group": transaction_id(description)}).content.decode()
@@ -143,14 +155,18 @@ def pairing_options(client, description):
     ]
 
 
-def set_outcome(client, description, outcome, **headers):
+def set_outcome(
+    client: Client, description: str, outcome: int | str, headers: dict[str, str] | None = None
+) -> Response:
     return client.post(
-        f"/transactions/{transaction_id(description)}/outcome/", {"outcome": outcome}, **headers
+        f"/transactions/{transaction_id(description)}/outcome/",
+        {"outcome": outcome},
+        headers=headers,
     )
 
 
 @pytest.fixture
-def tie(logged_in_client, sparkasse, revolut):
+def tie(logged_in_client: Client, sparkasse: Account, revolut: Account) -> str:
     """The Sparkasse side of 10 Sep, with two Revolut candidates a day either side of it."""
     import_sparkasse(logged_in_client)
     return import_revolut(
@@ -164,8 +180,8 @@ def tie(logged_in_client, sparkasse, revolut):
 
 
 def test_a_tie_between_candidates_goes_to_the_review_queue_with_the_candidates(
-    logged_in_client, tie
-):
+    logged_in_client: Client, tie: str
+) -> None:
     assert (
         "1 Transfer has several possible other sides, so it waits in the Review queue"
         in page_text(tie)
@@ -181,7 +197,9 @@ def test_a_tie_between_candidates_goes_to_the_review_queue_with_the_candidates(
     assert review_queue_count(page) == 14
 
 
-def test_ambiguous_sides_are_listed_newest_first_with_the_rest_of_the_queue(logged_in_client, tie):
+def test_ambiguous_sides_are_listed_newest_first_with_the_rest_of_the_queue(
+    logged_in_client: Client, tie: str
+) -> None:
     page = review_queue(logged_in_client)
 
     positions = [
@@ -190,12 +208,14 @@ def test_ambiguous_sides_are_listed_newest_first_with_the_rest_of_the_queue(logg
     assert positions == sorted(positions)
 
 
-def test_picking_a_candidate_pairs_it_and_leaves_the_other_alone(logged_in_client, tie):
+def test_picking_a_candidate_pairs_it_and_leaves_the_other_alone(
+    logged_in_client: Client, tie: str
+) -> None:
     response = set_outcome(
         logged_in_client,
         "Ana Novak",
         f"pair-{transaction_id('Payment from Ana Novak')}",
-        HTTP_HX_REQUEST="true",
+        headers={"HX-Request": "true"},
     )
 
     assert outcome_shown(response.content.decode(), "Ana Novak") == "Transfer"
@@ -206,7 +226,7 @@ def test_picking_a_candidate_pairs_it_and_leaves_the_other_alone(logged_in_clien
     assert counterpart_of("Ana Novak") == "Payment from Ana Novak"
 
 
-def test_an_ambiguous_side_can_be_kept_one_sided(logged_in_client, tie):
+def test_an_ambiguous_side_can_be_kept_one_sided(logged_in_client: Client, tie: str) -> None:
     set_outcome(logged_in_client, "Ana Novak", "transfer")
 
     assert ">Ana Novak<" not in review_queue(logged_in_client)
@@ -214,7 +234,7 @@ def test_an_ambiguous_side_can_be_kept_one_sided(logged_in_client, tie):
     assert counterpart_of("Ana Novak") is None
 
 
-def test_an_ambiguous_side_can_be_categorized_instead(logged_in_client, tie):
+def test_an_ambiguous_side_can_be_categorized_instead(logged_in_client: Client, tie: str) -> None:
     set_outcome(logged_in_client, "Ana Novak", subcategory_id("Other", "Payments to people"))
 
     assert ">Ana Novak<" not in review_queue(logged_in_client)
@@ -222,7 +242,7 @@ def test_an_ambiguous_side_can_be_categorized_instead(logged_in_client, tie):
     assert outcome_shown(page, "Ana Novak") == "Other → Payments to people"
 
 
-def test_only_a_listed_candidate_can_be_picked(logged_in_client, tie):
+def test_only_a_listed_candidate_can_be_picked(logged_in_client: Client, tie: str) -> None:
     response = set_outcome(
         logged_in_client, "Ana Novak", f"pair-{transaction_id('Pozitivne obresti')}"
     )
@@ -231,7 +251,7 @@ def test_only_a_listed_candidate_can_be_picked(logged_in_client, tie):
     assert group_caption(review_queue(logged_in_client), "Ana Novak") == UNKNOWN_SIDE
 
 
-def test_only_an_ambiguous_side_offers_a_pick(logged_in_client, tie):
+def test_only_an_ambiguous_side_offers_a_pick(logged_in_client: Client, tie: str) -> None:
     response = set_outcome(
         logged_in_client, "Top-up by card", f"pair-{transaction_id('Ana Novak')}"
     )
@@ -239,7 +259,9 @@ def test_only_an_ambiguous_side_offers_a_pick(logged_in_client, tie):
     assert response.status_code == 400
 
 
-def test_the_closest_date_wins(logged_in_client, sparkasse, revolut):
+def test_the_closest_date_wins(
+    logged_in_client: Client, sparkasse: Account, revolut: Account
+) -> None:
     import_sparkasse(logged_in_client)
 
     import_revolut(
@@ -257,8 +279,8 @@ def test_the_closest_date_wins(logged_in_client, sparkasse, revolut):
 
 
 def test_a_counterpart_more_than_three_days_away_is_not_paired(
-    logged_in_client, sparkasse, revolut
-):
+    logged_in_client: Client, sparkasse: Account, revolut: Account
+) -> None:
     import_sparkasse(logged_in_client)
 
     summary = import_revolut(logged_in_client, revolut, payment_from_ana("2026-09-14"))
@@ -270,8 +292,8 @@ def test_a_counterpart_more_than_three_days_away_is_not_paired(
 
 
 def test_a_manually_categorized_transaction_is_never_converted(
-    logged_in_client, sparkasse, revolut
-):
+    logged_in_client: Client, sparkasse: Account, revolut: Account
+) -> None:
     import_revolut(logged_in_client, revolut, payment_from_ana())
     gifts = subcategory_id("Income", "Gifts received")
     logged_in_client.post(
@@ -286,8 +308,8 @@ def test_a_manually_categorized_transaction_is_never_converted(
 
 
 def test_a_side_marked_as_a_transfer_by_hand_is_paired_and_stays_manual(
-    logged_in_client, sparkasse, revolut
-):
+    logged_in_client: Client, sparkasse: Account, revolut: Account
+) -> None:
     import_revolut(logged_in_client, revolut, payment_from_ana())
     logged_in_client.post(
         f"/transactions/{transaction_id('Payment from Ana Novak')}/outcome/",
@@ -302,8 +324,8 @@ def test_a_side_marked_as_a_transfer_by_hand_is_paired_and_stays_manual(
 
 
 def test_unmarking_one_side_by_hand_leaves_the_other_one_sided(
-    logged_in_client, sparkasse, revolut
-):
+    logged_in_client: Client, sparkasse: Account, revolut: Account
+) -> None:
     import_sparkasse(logged_in_client)
     import_revolut(logged_in_client, revolut, payment_from_ana())
 
@@ -321,8 +343,8 @@ def test_unmarking_one_side_by_hand_leaves_the_other_one_sided(
 
 
 def test_deleting_the_statement_of_one_side_leaves_the_other_one_sided(
-    logged_in_client, sparkasse, revolut
-):
+    logged_in_client: Client, sparkasse: Account, revolut: Account
+) -> None:
     import_sparkasse(logged_in_client)
     import_revolut(logged_in_client, revolut, payment_from_ana())
 
@@ -333,7 +355,9 @@ def test_deleting_the_statement_of_one_side_leaves_the_other_one_sided(
     assert counterpart_of("Ana Novak") is None
 
 
-def test_a_transfer_marked_by_a_rule_is_paired(logged_in_client, sparkasse, member):
+def test_a_transfer_marked_by_a_rule_is_paired(
+    logged_in_client: Client, sparkasse: Account, member: Member
+) -> None:
     # With its IBAN unknown, the Sparkasse side is no Transfer, and the Revolut side only by a Rule.
     revolut = make_account("Ana's Revolut", "revolut", member)
     import_sparkasse(logged_in_client)
@@ -350,7 +374,7 @@ def test_a_transfer_marked_by_a_rule_is_paired(logged_in_client, sparkasse, memb
 
 
 @pytest.fixture
-def savings_moves(logged_in_client, member):
+def savings_moves(logged_in_client: Client, member: Member) -> tuple[Account, Account]:
     """Two Revolut Accounts with no IBANs, whose "Savings" rows a Rule marks as Transfers."""
     logged_in_client.post("/rules/new/", {"description_contains": "savings", "outcome": "transfer"})
     return make_account("Ana's Revolut", "revolut", member), make_account(
@@ -358,7 +382,9 @@ def savings_moves(logged_in_client, member):
     )
 
 
-def test_the_closest_pair_wins_whichever_side_comes_first(logged_in_client, savings_moves):
+def test_the_closest_pair_wins_whichever_side_comes_first(
+    logged_in_client: Client, savings_moves: tuple[Account, Account]
+) -> None:
     ana, bor = savings_moves
     import_revolut(
         logged_in_client,
@@ -372,7 +398,9 @@ def test_the_closest_pair_wins_whichever_side_comes_first(logged_in_client, savi
     assert counterpart_of("Savings early") is None
 
 
-def test_two_sides_equally_close_to_one_candidate_go_to_the_review_queue(logged_in_client, member):
+def test_two_sides_equally_close_to_one_candidate_go_to_the_review_queue(
+    logged_in_client: Client, member: Member
+) -> None:
     ana = make_account("Ana's Revolut", "revolut", member)
     logged_in_client.post(
         "/rules/new/",
@@ -403,7 +431,9 @@ def test_two_sides_equally_close_to_one_candidate_go_to_the_review_queue(logged_
     assert counterpart_of("From Ana") is None
 
 
-def test_a_closer_counterpart_imported_later_settles_a_tie(logged_in_client, savings_moves, member):
+def test_a_closer_counterpart_imported_later_settles_a_tie(
+    logged_in_client: Client, savings_moves: tuple[Account, Account], member: Member
+) -> None:
     ana, bor = savings_moves
     import_revolut(logged_in_client, ana, [("2026-09-03", "Savings out", "-50")])
     import_revolut(
@@ -424,8 +454,8 @@ def test_a_closer_counterpart_imported_later_settles_a_tie(logged_in_client, sav
 
 
 def test_a_payment_to_a_household_iban_pairs_only_within_that_account(
-    logged_in_client, sparkasse, member
-):
+    logged_in_client: Client, sparkasse: Account, member: Member
+) -> None:
     make_account("Ana's savings", "other", member, [REVOLUT_IBAN])
     import_sparkasse(logged_in_client)
 
@@ -440,8 +470,8 @@ def test_a_payment_to_a_household_iban_pairs_only_within_that_account(
 
 
 def test_a_payment_to_another_members_account_is_a_transfer(
-    logged_in_client, sparkasse, django_user_model
-):
+    logged_in_client: Client, sparkasse: Account, django_user_model: type[Member]
+) -> None:
     bor = django_user_model.objects.create_user(username="bor", password="x")
     make_account("Bor's Revolut", "revolut", bor, [REVOLUT_IBAN])
 
@@ -450,7 +480,9 @@ def test_a_payment_to_another_members_account_is_a_transfer(
     assert "1 Transfer recognised: 0 paired, 1 one-sided" in page_text(summary)
 
 
-def test_duplicates_of_a_paired_side_are_not_counted_again(logged_in_client, sparkasse, revolut):
+def test_duplicates_of_a_paired_side_are_not_counted_again(
+    logged_in_client: Client, sparkasse: Account, revolut: Account
+) -> None:
     import_sparkasse(logged_in_client)
     import_revolut(logged_in_client, revolut, payment_from_ana())
 

@@ -2,21 +2,23 @@ import re
 from datetime import UTC, datetime
 
 import pytest
+from django.test import Client
 from django.utils import timezone
 
+from members.models import Member
 from tests.conftest import page_text
 from tests.test_categorizer_api import WAITING, create_token
 
 pytestmark = pytest.mark.django_db
 
 
-def tokens_shown(client):
+def tokens_shown(client: Client) -> list[str]:
     """The API & Webhooks page's token rows, as text."""
     page = client.get("/api-and-webhooks/").content.decode()
     return [page_text(row) for row in re.findall(r'<div class="t-who">(.*?)</div>', page, re.S)]
 
 
-def revoke_url(client):
+def revoke_url(client: Client) -> str:
     """Where the first token's Revoke leads."""
     revoke = re.search(
         r'href="(/api-and-webhooks/tokens/\d+/revoke/)"',
@@ -26,7 +28,9 @@ def revoke_url(client):
     return revoke[1]
 
 
-def test_the_page_is_api_and_webhooks_with_a_categorizer_as_one_example(admin_client):
+def test_the_page_is_api_and_webhooks_with_a_categorizer_as_one_example(
+    admin_client: Client,
+) -> None:
     page = admin_client.get("/api-and-webhooks/").content.decode()
     text = page_text(page)
 
@@ -42,21 +46,21 @@ def test_the_page_is_api_and_webhooks_with_a_categorizer_as_one_example(admin_cl
     assert 'aria-label="About what a token can read"' in page
 
 
-def test_the_old_address_moves_permanently(admin_client):
+def test_the_old_address_moves_permanently(admin_client: Client) -> None:
     response = admin_client.get("/categorizers/")
 
     assert response.status_code == 301
     assert response["Location"] == "/api-and-webhooks/"
 
 
-def test_the_page_says_where_transaction_text_may_go(admin_client):
+def test_the_page_says_where_transaction_text_may_go(admin_client: Client) -> None:
     text = page_text(admin_client.get("/api-and-webhooks/").content.decode())
 
     assert "possibly outside this network, such as to a cloud service" in text
     assert "No program can use the API yet, so the Review queue fills without suggestions." in text
 
 
-def cards(client):
+def cards(client: Client) -> dict[str, str]:
     """The API & Webhooks page's cards, by heading, each as the text of everything in it."""
     page = client.get("/api-and-webhooks/").content.decode()
     found = re.finditer(
@@ -65,7 +69,7 @@ def cards(client):
     return {page_text(card["heading"]): page_text(card[0]) for card in found}
 
 
-def test_each_list_and_its_form_share_one_card(admin_client):
+def test_each_list_and_its_form_share_one_card(admin_client: Client) -> None:
     shown = cards(admin_client)
 
     assert list(shown) == ["API tokens · 0", "Webhooks · 0"]
@@ -80,7 +84,7 @@ def test_each_list_and_its_form_share_one_card(admin_client):
         "how many are waiting, never what they are",
     ],
 )
-def test_what_a_form_sends_is_behind_a_closed_toggle(admin_client, info):
+def test_what_a_form_sends_is_behind_a_closed_toggle(admin_client: Client, info: str) -> None:
     page = admin_client.get("/api-and-webhooks/").content.decode()
     disclosed = {
         id_: page_text(body)
@@ -94,7 +98,7 @@ def test_what_a_form_sends_is_behind_a_closed_toggle(admin_client, info):
     assert 'aria-label="About ' in toggle[0]
 
 
-def test_a_new_token_is_shown_once(admin_client):
+def test_a_new_token_is_shown_once(admin_client: Client) -> None:
     page = admin_client.post(
         "/api-and-webhooks/", {"name": "Qwen on the NAS"}, follow=True
     ).content.decode()
@@ -106,7 +110,7 @@ def test_a_new_token_is_shown_once(admin_client):
     assert secret[1] not in admin_client.get("/api-and-webhooks/").content.decode()
 
 
-def test_refreshing_after_creating_doesnt_create_another(admin_client):
+def test_refreshing_after_creating_doesnt_create_another(admin_client: Client) -> None:
     created = admin_client.post("/api-and-webhooks/", {"name": "Qwen on the NAS"})
     assert created.status_code == 302
 
@@ -118,7 +122,7 @@ def test_refreshing_after_creating_doesnt_create_another(admin_client):
     assert len(tokens_shown(admin_client)) == 1
 
 
-def test_a_token_needs_a_name(admin_client):
+def test_a_token_needs_a_name(admin_client: Client) -> None:
     response = admin_client.post("/api-and-webhooks/", {"name": ""})
 
     assert response.status_code == 200
@@ -126,7 +130,9 @@ def test_a_token_needs_a_name(admin_client):
     assert tokens_shown(admin_client) == []
 
 
-def test_each_token_shows_when_it_was_last_used(admin_client, client, monkeypatch):
+def test_each_token_shows_when_it_was_last_used(
+    admin_client: Client, client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(timezone, "now", lambda: datetime(2026, 10, 27, 13, 2, tzinfo=UTC))
     used = create_token(admin_client, "Qwen on the NAS")
     create_token(admin_client, "Cloud")
@@ -139,7 +145,7 @@ def test_each_token_shows_when_it_was_last_used(admin_client, client, monkeypatc
     ]
 
 
-def test_revoking_is_confirmed_inline_and_removes_the_token(admin_client):
+def test_revoking_is_confirmed_inline_and_removes_the_token(admin_client: Client) -> None:
     create_token(admin_client, "Qwen on the NAS")
     revoke = revoke_url(admin_client)
 
@@ -156,7 +162,7 @@ def test_revoking_is_confirmed_inline_and_removes_the_token(admin_client):
     assert admin_client.post(revoke).status_code == 404
 
 
-def test_non_admins_are_forbidden(logged_in_client, admin_client):
+def test_non_admins_are_forbidden(logged_in_client: Client, admin_client: Client) -> None:
     create_token(admin_client)
     revoke = revoke_url(admin_client)
 
@@ -170,20 +176,24 @@ def test_non_admins_are_forbidden(logged_in_client, admin_client):
     assert len(tokens_shown(admin_client)) == 1
 
 
-def test_the_dialog_says_to_give_the_token_to_its_program(admin_client):
+def test_the_dialog_says_to_give_the_token_to_its_program(admin_client: Client) -> None:
     page = admin_client.post("/api-and-webhooks/", {"name": "Qwen"}, follow=True).content.decode()
 
     assert "Give it to the program, which sends it with each call as" in page_text(page)
 
 
-def test_the_link_is_current_on_a_revoke_confirm(admin_client, household):
+def test_the_link_is_current_on_a_revoke_confirm(
+    admin_client: Client, household: dict[str, Member]
+) -> None:
     create_token(admin_client)
     page = admin_client.get(revoke_url(admin_client)).content.decode()
 
     assert re.search(r'<a[^>]*href="/api-and-webhooks/"[^>]*aria-current="page"', page)
 
 
-def test_the_suggestions_page_links_here(admin_client, household):
+def test_the_suggestions_page_links_here(
+    admin_client: Client, household: dict[str, Member]
+) -> None:
     page = admin_client.get("/suggestions/").content.decode()
     button = re.search(r'<a class="button" href="/api-and-webhooks/">(.*?)</a>', page, re.S)
 
@@ -191,6 +201,8 @@ def test_the_suggestions_page_links_here(admin_client, household):
     assert page_text(button[1]) == "API & Webhooks"
 
 
-def test_only_admins_see_the_api_and_webhooks_link(logged_in_client, admin_client, household):
+def test_only_admins_see_the_api_and_webhooks_link(
+    logged_in_client: Client, admin_client: Client, household: dict[str, Member]
+) -> None:
     assert b'href="/api-and-webhooks/"' in admin_client.get("/").content
     assert b'href="/api-and-webhooks/"' not in logged_in_client.get("/").content

@@ -1,29 +1,39 @@
+from __future__ import annotations
+
 import json
+from collections.abc import Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 import sentry_sdk
 from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client
+from sentry_sdk.envelope import Envelope
 from sentry_sdk.transport import Transport
 
 from pursegraph import error_reporting
+
+if TYPE_CHECKING:
+    from sentry_sdk._types import Event
 
 pytestmark = pytest.mark.django_db
 
 
 class FakeTransport(Transport):
-    def __init__(self, options=None):
+    def __init__(self, options: dict[str, object] | None = None) -> None:
         super().__init__(options)
-        self.events = []
+        self.events: list[Event] = []
 
-    def capture_envelope(self, envelope):
-        if envelope.get_event():
-            self.events.append(envelope.get_event())
+    def capture_envelope(self, envelope: Envelope) -> None:
+        event = envelope.get_event()
+        if event:
+            self.events.append(event)
 
 
 @pytest.fixture
-def events():
+def events() -> Iterator[list[Event]]:
     transport = FakeTransport()
     error_reporting.init(
         "https://key@glitchtip.invalid/1",
@@ -37,12 +47,12 @@ def events():
     sentry_sdk.init()  # back to the disabled client
 
 
-def test_the_sdk_is_not_initialised_without_a_dsn():
+def test_the_sdk_is_not_initialised_without_a_dsn() -> None:
     assert settings.SENTRY_DSN == ""
     assert not sentry_sdk.get_client().is_active()
 
 
-def test_before_send_strips_what_a_request_and_user_carry():
+def test_before_send_strips_what_a_request_and_user_carry() -> None:
     event = {
         "request": {
             "url": "http://x/import/",
@@ -64,8 +74,8 @@ def test_before_send_strips_what_a_request_and_user_carry():
 
 
 def test_a_parse_error_during_import_is_one_event_without_statement_content(
-    logged_in_client, events
-):
+    logged_in_client: Client, events: list[Event]
+) -> None:
     content = Path(__file__).parent.joinpath("fixtures", "revolut.csv").read_bytes()
     header, first, *rest = content.decode().splitlines()
     broken = "\n".join([header, first.replace("EUR", "XYZ", 1) + ",SI56000000000000000", *rest])

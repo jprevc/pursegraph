@@ -44,7 +44,8 @@ ignore = ["E501"]  # line length is the formatter's job
 [tool.mypy]
 python_version = "3.12"
 plugins = ["mypy_django_plugin.main"]
-# Most code isn't annotated; still type-check the bodies of unannotated functions.
+# App code isn't fully annotated yet; still type-check the bodies of unannotated functions.
+# Test code is held to full annotations by the override below.
 check_untyped_defs = true
 warn_unused_ignores = true
 warn_redundant_casts = true
@@ -54,6 +55,12 @@ exclude = ["/migrations/"]
 # django-axes ships no type information.
 module = ["axes.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Every function in test code annotates each parameter and its return.
+module = ["tests.*", "conftest"]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
 
 [tool.django-stubs]
 django_settings_module = "pursegraph.settings_test"

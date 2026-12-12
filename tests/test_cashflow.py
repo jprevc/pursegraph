@@ -1,8 +1,10 @@
 from datetime import date
 
 import pytest
+from django.test import Client
 
 from ledger.models import Category, Subcategory, Transaction
+from members.models import Member
 
 from .conftest import EUR, drill_rows, view_chart, view_table
 
@@ -12,20 +14,22 @@ TODAY = date(2026, 10, 15)
 
 
 @pytest.fixture(autouse=True)
-def today(monkeypatch):
+def today(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("dashboard.periods.today", lambda: TODAY)
 
 
 def test_cashflow_sets_money_in_against_money_out_leaving_transfers_out(
-    logged_in_client, household
-):
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get("/cashflow/", {"period": "2026-09"}).content.decode()
 
     assert "Cash flow" in page
     assert view_table(page) == [["Sep 2026", f"3.550,00{EUR}", f"262,30{EUR}", f"+3.287,70{EUR}"]]
 
 
-def test_a_longer_period_shows_every_month_so_far(logged_in_client, household):
+def test_a_longer_period_shows_every_month_so_far(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get("/cashflow/", {"period": "2026"}).content.decode()
 
     table = view_table(page)
@@ -39,7 +43,9 @@ def test_a_longer_period_shows_every_month_so_far(logged_in_client, household):
     assert f"5.050,00{EUR}" in page  # money in over the year
 
 
-def test_the_chart_shows_the_same_numbers_as_the_table(logged_in_client, household):
+def test_the_chart_shows_the_same_numbers_as_the_table(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get("/cashflow/", {"period": "2026-Q3"}).content.decode()
 
     chart = view_chart(page, "cashflow")
@@ -51,13 +57,17 @@ def test_the_chart_shows_the_same_numbers_as_the_table(logged_in_client, househo
     assert chart["drill"] == "/cashflow/transactions/?period=2026-Q3&key="
 
 
-def test_money_in_wears_the_income_categorys_hue(logged_in_client, household):
+def test_money_in_wears_the_income_categorys_hue(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     page = logged_in_client.get("/cashflow/", {"period": "2026-Q3"}).content.decode()
 
     assert view_chart(page, "cashflow")["in_key"] == str(Category.objects.get(name="Income").pk)
 
 
-def test_drill_down_into_a_months_money_in_money_out_or_both(logged_in_client, household):
+def test_drill_down_into_a_months_money_in_money_out_or_both(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     url = "/cashflow/transactions/"
     params = {"period": "2026-Q3"}
 
@@ -73,7 +83,9 @@ def test_drill_down_into_a_months_money_in_money_out_or_both(logged_in_client, h
     assert drill_rows(logged_in_client, url, {**params, "key": "2026-10"}) == []
 
 
-def test_a_cashflow_drill_down_sorts_too(logged_in_client, household):
+def test_a_cashflow_drill_down_sorts_too(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     params = {"period": "2026-Q3", "key": "2026-09:in"}
     url = "/cashflow/transactions/"
     oldest = drill_rows(logged_in_client, url, params)
@@ -81,7 +93,9 @@ def test_a_cashflow_drill_down_sorts_too(logged_in_client, household):
     assert drill_rows(logged_in_client, url, {**params, "sort": "newest"}) == oldest[::-1]
 
 
-def test_a_transaction_dated_ahead_of_today_still_counts(logged_in_client, household):
+def test_a_transaction_dated_ahead_of_today_still_counts(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     groceries = Subcategory.objects.get(category__name="Food", name="Groceries")
     account = Transaction.objects.get(description="Mercator").account
     Transaction.objects.create(

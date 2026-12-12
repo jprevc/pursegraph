@@ -3,9 +3,10 @@ import re
 from datetime import date
 
 import pytest
+from django.test import Client
 
 from ledger.models import Setting, Source, Transaction
-from tests.conftest import subcategory_id, transaction_id
+from tests.conftest import Response, subcategory_id, transaction_id
 from tests.test_rules import make_transaction
 
 pytestmark = pytest.mark.django_db
@@ -13,11 +14,11 @@ pytestmark = pytest.mark.django_db
 WAITING = "/api/categorizer/v1/transactions/"
 
 
-def suggestion_url(description):
+def suggestion_url(description: str) -> str:
     return f"{WAITING}{transaction_id(description)}/suggestion/"
 
 
-def create_token(admin_client, name="Qwen on the NAS"):
+def create_token(admin_client: Client, name: str = "Qwen on the NAS") -> str:
     """Creates a token on the API & Webhooks page, as an admin would, and returns its secret as the page shows it once."""
     page = admin_client.post("/api-and-webhooks/", {"name": name}, follow=True).content.decode()
     secret = re.search(r'value="(pgc_[^"]+)"', page)
@@ -26,31 +27,38 @@ def create_token(admin_client, name="Qwen on the NAS"):
 
 
 @pytest.fixture
-def secret(admin_client):
+def secret(admin_client: Client) -> str:
     return create_token(admin_client)
 
 
-@pytest.fixture
-def api(client, secret):
+class Api:
     """A client calling the API with the token, as a Categorizer would."""
 
-    class Api:
-        def fetch(self, **params):
-            return client.get(WAITING, params, headers={"Authorization": f"Bearer {secret}"})
+    def __init__(self, client: Client, secret: str) -> None:
+        self.client = client
+        self.secret = secret
 
-        def send(self, description, body):
-            return client.post(
-                suggestion_url(description),
-                body if isinstance(body, str) else json.dumps(body),
-                content_type="application/json",
-                headers={"Authorization": f"Bearer {secret}"},
-            )
+    def fetch(self, **params: str | int) -> Response:
+        return self.client.get(WAITING, params, headers={"Authorization": f"Bearer {self.secret}"})
 
-    return Api()
+    def send(self, description: str, body: str | dict[str, object]) -> Response:
+        return self.client.post(
+            suggestion_url(description),
+            body if isinstance(body, str) else json.dumps(body),
+            content_type="application/json",
+            headers={"Authorization": f"Bearer {self.secret}"},
+        )
+
+
+@pytest.fixture
+def api(client: Client, secret: str) -> Api:
+    return Api(client, secret)
 
 
 @pytest.mark.parametrize("authorization", [None, "Bearer nope", "Basic abc", "Bearer "])
-def test_without_a_valid_token_the_api_answers_401(client, authorization):
+def test_without_a_valid_token_the_api_answers_401(
+    client: Client, authorization: str | None
+) -> None:
     headers = {"Authorization": authorization} if authorization else {}
 
     response = client.get(WAITING, headers=headers)
@@ -60,7 +68,7 @@ def test_without_a_valid_token_the_api_answers_401(client, authorization):
     assert response.json() == {"error": "A valid API token is required."}
 
 
-def test_a_logged_in_member_without_a_token_gets_401(logged_in_client):
+def test_a_logged_in_member_without_a_token_gets_401(logged_in_client: Client) -> None:
     make_transaction("Corner Shop")
 
     assert logged_in_client.get(WAITING).status_code == 401
@@ -72,14 +80,16 @@ def test_a_logged_in_member_without_a_token_gets_401(logged_in_client):
     )
 
 
-def test_a_token_reaches_nothing_but_the_api(client, secret):
+def test_a_token_reaches_nothing_but_the_api(client: Client, secret: str) -> None:
     response = client.get("/transactions/", headers={"Authorization": f"Bearer {secret}"})
 
     assert response.status_code == 302
     assert response["Location"].startswith("/login/")
 
 
-def test_fetching_returns_the_waiting_transactions_with_what_a_prompt_needs(api, logged_in_client):
+def test_fetching_returns_the_waiting_transactions_with_what_a_prompt_needs(
+    api: Api, logged_in_client: Client
+) -> None:
     make_transaction("Corner Shop", "-12.30", raw={"purpose": "Weekly shop"})
     make_transaction("Plača", "1500.00")
     make_transaction(
@@ -112,7 +122,7 @@ def test_fetching_returns_the_waiting_transactions_with_what_a_prompt_needs(api,
     ]
 
 
-def test_fetching_claims_nothing_and_stops_at_the_limit(api):
+def test_fetching_claims_nothing_and_stops_at_the_limit(api: Api) -> None:
     for description in ("A", "B", "C"):
         make_transaction(description)
 
@@ -124,11 +134,11 @@ def test_fetching_claims_nothing_and_stops_at_the_limit(api):
 
 
 @pytest.mark.parametrize("limit", ["0", "201", "ten", "-1", "²"])
-def test_a_bad_limit_is_a_400(api, limit):
+def test_a_bad_limit_is_a_400(api: Api, limit: str) -> None:
     assert api.fetch(limit=limit).status_code == 400
 
 
-def test_a_confident_suggestion_sets_the_outcome(api):
+def test_a_confident_suggestion_sets_the_outcome(api: Api) -> None:
     make_transaction("Corner Shop")
 
     response = api.send(
@@ -144,7 +154,9 @@ def test_a_confident_suggestion_sets_the_outcome(api):
     assert api.fetch().json()["transactions"] == []
 
 
-def test_a_less_sure_suggestion_waits_in_the_review_queue(api, logged_in_client):
+def test_a_less_sure_suggestion_waits_in_the_review_queue(
+    api: Api, logged_in_client: Client
+) -> None:
     make_transaction("Corner Shop")
 
     response = api.send(
@@ -158,7 +170,7 @@ def test_a_less_sure_suggestion_waits_in_the_review_queue(api, logged_in_client)
     assert api.fetch().json()["transactions"] == []
 
 
-def test_the_auto_accept_threshold_applies(api):
+def test_the_auto_accept_threshold_applies(api: Api) -> None:
     Setting.put(Setting.AUTO_ACCEPT_THRESHOLD, "0.50")
     make_transaction("Corner Shop")
 
@@ -169,7 +181,7 @@ def test_the_auto_accept_threshold_applies(api):
     assert response.json() == {"stored": True, "accepted": True}
 
 
-def test_no_suggestion_is_stored_so_the_transaction_isnt_handed_out_again(api):
+def test_no_suggestion_is_stored_so_the_transaction_isnt_handed_out_again(api: Api) -> None:
     make_transaction("Corner Shop")
 
     response = api.send("Corner Shop", {"subcategory": None})
@@ -184,7 +196,7 @@ def test_no_suggestion_is_stored_so_the_transaction_isnt_handed_out_again(api):
     assert api.fetch().json()["transactions"] == []
 
 
-def test_the_first_suggestion_wins(api):
+def test_the_first_suggestion_wins(api: Api) -> None:
     make_transaction("Corner Shop")
     api.send("Corner Shop", {"subcategory": subcategory_id("Food", "Groceries"), "confidence": 0.5})
 
@@ -201,7 +213,7 @@ def test_the_first_suggestion_wins(api):
     )
 
 
-def test_a_suggestion_for_a_resolved_transaction_is_ignored(api):
+def test_a_suggestion_for_a_resolved_transaction_is_ignored(api: Api) -> None:
     make_transaction(
         "Corner Shop", subcategory_id=subcategory_id("Food", "Groceries"), source=Source.MANUAL
     )
@@ -220,7 +232,7 @@ def test_a_suggestion_for_a_resolved_transaction_is_ignored(api):
     )
 
 
-def test_an_unknown_or_deleted_subcategory_is_rejected(api, admin_client):
+def test_an_unknown_or_deleted_subcategory_is_rejected(api: Api, admin_client: Client) -> None:
     make_transaction("Corner Shop")
     cafes = subcategory_id("Food", "Restaurants & cafés")
     admin_client.post(f"/subcategories/{cafes}/delete/")
@@ -246,7 +258,7 @@ def test_an_unknown_or_deleted_subcategory_is_rejected(api, admin_client):
         {"subcategory": 1, "confidence": "0.5"},
     ],
 )
-def test_a_malformed_body_is_a_400(api, body):
+def test_a_malformed_body_is_a_400(api: Api, body: str | dict[str, object]) -> None:
     make_transaction("Corner Shop")
 
     response = api.send("Corner Shop", body)
@@ -255,7 +267,9 @@ def test_a_malformed_body_is_a_400(api, body):
     assert Transaction.objects.get(description="Corner Shop").confidence is None
 
 
-def test_a_suggestion_for_an_unknown_transaction_is_a_404(api, client, secret):
+def test_a_suggestion_for_an_unknown_transaction_is_a_404(
+    api: Api, client: Client, secret: str
+) -> None:
     response = client.post(
         f"{WAITING}999999/suggestion/",
         json.dumps({"subcategory": None}),
@@ -266,7 +280,9 @@ def test_a_suggestion_for_an_unknown_transaction_is_a_404(api, client, secret):
     assert response.status_code == 404
 
 
-def test_a_revoked_token_gets_401(api, admin_client, client, secret):
+def test_a_revoked_token_gets_401(
+    api: Api, admin_client: Client, client: Client, secret: str
+) -> None:
     make_transaction("Corner Shop")
     page = admin_client.get("/api-and-webhooks/").content.decode()
     revoke = re.search(r'href="(/api-and-webhooks/tokens/\d+/revoke/)"', page)
@@ -281,7 +297,7 @@ def test_a_revoked_token_gets_401(api, admin_client, client, secret):
     assert Transaction.objects.get(description="Corner Shop").confidence is None
 
 
-def test_the_oldest_transactions_come_first(api):
+def test_the_oldest_transactions_come_first(api: Api) -> None:
     make_transaction("Newer")
     older = make_transaction("Older")
     Transaction.objects.filter(pk=older.pk).update(date=date(2026, 1, 1))

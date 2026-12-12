@@ -4,10 +4,13 @@ import re
 from datetime import date
 
 import pytest
+from django.test import Client
 
 from ledger.models import Account, Subcategory, Transaction
+from members.models import Member
+from tests.conftest import JsonObject
 
-from .conftest import EUR, transaction_rows
+from .conftest import EUR, Params, transaction_rows
 
 pytestmark = pytest.mark.django_db
 
@@ -15,17 +18,17 @@ TODAY = date(2026, 10, 15)
 
 
 @pytest.fixture(autouse=True)
-def today(monkeypatch):
+def today(monkeypatch: pytest.MonkeyPatch) -> date:
     monkeypatch.setattr("dashboard.periods.today", lambda: TODAY)
     return TODAY
 
 
-def subcategory(category, name):
+def subcategory(category: str, name: str) -> Subcategory:
     return Subcategory.objects.get(category__name=category, name=name)
 
 
 @pytest.fixture
-def household(member):
+def household(member: Member) -> None:
     """September 2026 for a Household with two Accounts, plus a Transaction either side of the month."""
     current = Account.objects.create(name="Ana's Sparkasse", bank="sparkasse_si")
     current.owners.add(member)
@@ -59,7 +62,7 @@ def household(member):
         )
 
 
-def category_list(page):
+def category_list(page: str) -> list[tuple[str, str, str]]:
     """The Category list beside the donut, as (Category, share, amount) in the order shown."""
     return [
         (html.unescape(name), share, amount)
@@ -72,25 +75,25 @@ def category_list(page):
     ]
 
 
-def spending_table(page):
+def spending_table(page: str) -> dict[str, str]:
     """The Category list beside the donut, as {Category: amount}, in the order shown."""
     return {name: amount for name, _share, amount in category_list(page)}
 
 
-def chart_data(page):
+def chart_data(page: str) -> JsonObject:
     data = re.search(r'<script id="spending-data" type="application/json">(.*?)</script>', page)
     assert data, "no chart data"
     return json.loads(data[1])
 
 
-def drill_rows(client, params):
+def drill_rows(client: Client, params: Params) -> list[str]:
     rows = transaction_rows(client.get("/spending/transactions/", params).content.decode())
     return [description for _date, _account, description, _amount in rows]
 
 
 def test_dashboard_lands_on_spending_by_category_for_the_last_complete_month(
-    logged_in_client, household
-):
+    logged_in_client: Client, household: None
+) -> None:
     page = logged_in_client.get("/").content.decode()
 
     assert '<a href="/spending/" aria-current="page"' in page
@@ -99,7 +102,9 @@ def test_dashboard_lands_on_spending_by_category_for_the_last_complete_month(
     assert list(spending_table(page)) == ["Food", "Shopping", "Awaiting review"]
 
 
-def test_spending_nets_refunds_and_leaves_out_transfers_and_income(logged_in_client, household):
+def test_spending_nets_refunds_and_leaves_out_transfers_and_income(
+    logged_in_client: Client, household: None
+) -> None:
     page = logged_in_client.get("/spending/", {"period": "2026-09"}).content.decode()
 
     table = spending_table(page)
@@ -113,7 +118,9 @@ def test_spending_nets_refunds_and_leaves_out_transfers_and_income(logged_in_cli
     assert "Total" in page and f"202,80{EUR}" in page
 
 
-def test_each_category_shows_its_share_of_the_spending(logged_in_client, household):
+def test_each_category_shows_its_share_of_the_spending(
+    logged_in_client: Client, household: None
+) -> None:
     page = logged_in_client.get("/spending/", {"period": "2026-09"}).content.decode()
 
     assert [share for _name, share, _amount in category_list(page)] == [
@@ -123,7 +130,9 @@ def test_each_category_shows_its_share_of_the_spending(logged_in_client, househo
     ]
 
 
-def test_a_category_wears_its_hue_and_awaiting_review_its_hatch(logged_in_client, household):
+def test_a_category_wears_its_hue_and_awaiting_review_its_hatch(
+    logged_in_client: Client, household: None
+) -> None:
     food = subcategory("Food", "Groceries").category
     page = logged_in_client.get("/spending/", {"period": "2026-09"}).content.decode()
 
@@ -134,7 +143,9 @@ def test_a_category_wears_its_hue_and_awaiting_review_its_hatch(logged_in_client
     assert hues[-1] == ("cat awaiting", "awaiting", "awaiting")
 
 
-def test_a_category_opens_its_drill_down_with_a_real_button(logged_in_client, household):
+def test_a_category_opens_its_drill_down_with_a_real_button(
+    logged_in_client: Client, household: None
+) -> None:
     food = subcategory("Food", "Groceries").category
     page = logged_in_client.get("/spending/", {"period": "2026-09"}).content.decode()
 
@@ -145,14 +156,18 @@ def test_a_category_opens_its_drill_down_with_a_real_button(logged_in_client, ho
     )
 
 
-def test_the_awaiting_review_row_links_to_the_review_queue(logged_in_client, household):
+def test_the_awaiting_review_row_links_to_the_review_queue(
+    logged_in_client: Client, household: None
+) -> None:
     page = logged_in_client.get("/spending/", {"period": "2026-09"}).content.decode()
 
     link = re.search(r'<a class="review-link" href="([^"]*)">([^<]*)</a>', page)
     assert link and link.groups() == ("/review/?dashboard=period%3D2026-09", "Review 2")
 
 
-def test_the_chart_shows_the_same_numbers_as_the_table(logged_in_client, household):
+def test_the_chart_shows_the_same_numbers_as_the_table(
+    logged_in_client: Client, household: None
+) -> None:
     page = logged_in_client.get("/spending/", {"period": "2026-09"}).content.decode()
 
     data = chart_data(page)
@@ -163,7 +178,9 @@ def test_the_chart_shows_the_same_numbers_as_the_table(logged_in_client, househo
     ]
 
 
-def test_subcategories_are_listed_under_their_category(logged_in_client, household):
+def test_subcategories_are_listed_under_their_category(
+    logged_in_client: Client, household: None
+) -> None:
     page = logged_in_client.get("/spending/", {"period": "2026-09"}).content.decode()
 
     subcategories = re.findall(
@@ -192,8 +209,13 @@ def test_subcategories_are_listed_under_their_category(logged_in_client, househo
     ],
 )
 def test_period_units_and_their_arrows(
-    logged_in_client, household, period, label, previous, following
-):
+    logged_in_client: Client,
+    household: None,
+    period: str,
+    label: str,
+    previous: str,
+    following: str,
+) -> None:
     page = logged_in_client.get("/spending/", {"period": period}).content.decode()
 
     assert label in page
@@ -201,7 +223,7 @@ def test_period_units_and_their_arrows(
     assert f"period={following}" in page
 
 
-def test_the_period_selector_offers_every_unit(logged_in_client, household):
+def test_the_period_selector_offers_every_unit(logged_in_client: Client, household: None) -> None:
     page = logged_in_client.get("/spending/", {"period": "2026-08"}).content.decode()
 
     select = re.search(r'<select name="period"[^>]*>(.*?)</select>', page, re.S)
@@ -217,7 +239,7 @@ def test_the_period_selector_offers_every_unit(logged_in_client, household):
     assert [label for _, selected, label in options if selected] == ["Month"]
 
 
-def test_a_custom_range_comes_from_two_dates(logged_in_client, household):
+def test_a_custom_range_comes_from_two_dates(logged_in_client: Client, household: None) -> None:
     page = logged_in_client.get(
         "/spending/", {"from": "2026-09-01", "to": "2026-09-10"}
     ).content.decode()
@@ -226,13 +248,13 @@ def test_a_custom_range_comes_from_two_dates(logged_in_client, household):
     assert spending_table(page) == {"Food": f"120,50{EUR}", "Shopping": f"100,00{EUR}"}
 
 
-def test_the_period_covers_its_whole_range(logged_in_client, household):
+def test_the_period_covers_its_whole_range(logged_in_client: Client, household: None) -> None:
     page = logged_in_client.get("/spending/", {"period": "2026-Q3"}).content.decode()
 
     assert spending_table(page)["Food"] == f"1.119,50{EUR}"
 
 
-def test_the_current_month_is_labelled_so_far(logged_in_client, household):
+def test_the_current_month_is_labelled_so_far(logged_in_client: Client, household: None) -> None:
     page = logged_in_client.get("/spending/", {"period": "2026-10"}).content.decode()
 
     assert "October 2026" in page
@@ -242,21 +264,21 @@ def test_the_current_month_is_labelled_so_far(logged_in_client, household):
 
 
 def test_a_period_that_cannot_be_read_falls_back_to_the_last_complete_month(
-    logged_in_client, household
-):
+    logged_in_client: Client, household: None
+) -> None:
     page = logged_in_client.get("/spending/", {"period": "2026-13"}).content.decode()
 
     assert "September 2026" in page
 
 
-def test_a_period_with_no_spending_says_so(logged_in_client, household):
+def test_a_period_with_no_spending_says_so(logged_in_client: Client, household: None) -> None:
     page = logged_in_client.get("/spending/", {"period": "2024-01"}).content.decode()
 
     assert "No spending in this period." in page
     assert "Set up the Household" not in page
 
 
-def test_an_htmx_request_gets_the_view_alone(logged_in_client, household):
+def test_an_htmx_request_gets_the_view_alone(logged_in_client: Client, household: None) -> None:
     full = logged_in_client.get("/spending/", {"period": "2026-09"}).content.decode()
     swapped = logged_in_client.get(
         "/spending/", {"period": "2026-09"}, headers={"HX-Request": "true"}
@@ -267,7 +289,9 @@ def test_an_htmx_request_gets_the_view_alone(logged_in_client, household):
     assert spending_table(swapped) == spending_table(full)
 
 
-def test_the_view_controls_swap_the_view_via_htmx(logged_in_client, household):
+def test_the_view_controls_swap_the_view_via_htmx(
+    logged_in_client: Client, household: None
+) -> None:
     page = logged_in_client.get("/spending/", {"period": "2026-09"}).content.decode()
 
     assert 'hx-get="/spending/?period=2026-08"' in page
@@ -275,7 +299,9 @@ def test_the_view_controls_swap_the_view_via_htmx(logged_in_client, household):
     assert 'hx-push-url="true"' in page
 
 
-def test_drill_down_lists_a_categorys_transactions_in_the_period(logged_in_client, household):
+def test_drill_down_lists_a_categorys_transactions_in_the_period(
+    logged_in_client: Client, household: None
+) -> None:
     food = subcategory("Food", "Groceries").category
     shopping = subcategory("Shopping", "Other").category
 
@@ -289,13 +315,15 @@ def test_drill_down_lists_a_categorys_transactions_in_the_period(logged_in_clien
     ]
 
 
-def test_drill_down_into_awaiting_review(logged_in_client, household):
+def test_drill_down_into_awaiting_review(logged_in_client: Client, household: None) -> None:
     assert drill_rows(logged_in_client, {"period": "2026-09", "category": "awaiting"}) == [
         "Unknown shop"
     ]
 
 
-def test_the_chart_marks_carry_their_drill_down_address(logged_in_client, household):
+def test_the_chart_marks_carry_their_drill_down_address(
+    logged_in_client: Client, household: None
+) -> None:
     food = subcategory("Food", "Groceries").category
     page = logged_in_client.get("/spending/", {"period": "2026-09"}).content.decode()
 
@@ -308,7 +336,7 @@ def test_the_chart_marks_carry_their_drill_down_address(logged_in_client, househ
     ]
 
 
-def test_drill_down_rows_edit_the_outcome_inline(logged_in_client, household):
+def test_drill_down_rows_edit_the_outcome_inline(logged_in_client: Client, household: None) -> None:
     page = logged_in_client.get(
         "/spending/transactions/", {"period": "2026-09", "category": "awaiting"}
     ).content.decode()
@@ -327,7 +355,7 @@ def test_drill_down_rows_edit_the_outcome_inline(logged_in_client, household):
     assert spending_table(after) == {"Food": f"132,80{EUR}", "Shopping": f"70,00{EUR}"}
 
 
-def test_restoring_history_gets_the_whole_page(logged_in_client, household):
+def test_restoring_history_gets_the_whole_page(logged_in_client: Client, household: None) -> None:
     response = logged_in_client.get(
         "/spending/",
         {"period": "2026-09"},
@@ -338,7 +366,9 @@ def test_restoring_history_gets_the_whole_page(logged_in_client, household):
     assert "HX-Request" in response["Vary"]
 
 
-def test_the_last_day_of_a_running_period_is_still_so_far(logged_in_client, household, monkeypatch):
+def test_the_last_day_of_a_running_period_is_still_so_far(
+    logged_in_client: Client, household: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr("dashboard.periods.today", lambda: date(2026, 9, 30))
 
     page = logged_in_client.get("/spending/", {"period": "2026-09"}).content.decode()
@@ -350,15 +380,17 @@ def test_the_last_day_of_a_running_period_is_still_so_far(logged_in_client, hous
     "period", ["9999", "0001", "0001-01-01..9999-12-31", "last12-0001-01", "1899-12"]
 )
 def test_periods_at_the_edge_of_the_calendar_fall_back_to_the_default(
-    logged_in_client, household, period
-):
+    logged_in_client: Client, household: None, period: str
+) -> None:
     response = logged_in_client.get("/spending/", {"period": period})
 
     assert response.status_code == 200
     assert "September 2026" in response.content.decode()
 
 
-def test_drill_down_rows_go_back_to_the_view_without_htmx(logged_in_client, household):
+def test_drill_down_rows_go_back_to_the_view_without_htmx(
+    logged_in_client: Client, household: None
+) -> None:
     page = logged_in_client.get(
         "/spending/transactions/", {"period": "2026-09", "category": "awaiting"}
     ).content.decode()
@@ -366,18 +398,22 @@ def test_drill_down_rows_go_back_to_the_view_without_htmx(logged_in_client, hous
     assert '<input type="hidden" name="next" value="/spending/?period=2026-09">' in page
 
 
-def test_drill_down_sorts_by_the_sort_in_its_query(logged_in_client, household):
+def test_drill_down_sorts_by_the_sort_in_its_query(
+    logged_in_client: Client, household: None
+) -> None:
     food = subcategory("Food", "Groceries").category
-    query = {"period": "2026-09", "category": food.pk}
+    query: Params = {"period": "2026-09", "category": food.pk}
 
     # The drill-down lists oldest first until asked otherwise.
     oldest = drill_rows(logged_in_client, query)
     assert drill_rows(logged_in_client, {**query, "sort": "newest"}) == oldest[::-1]
 
 
-def test_drill_down_headers_link_to_their_sort_and_keep_the_mark(logged_in_client, household):
+def test_drill_down_headers_link_to_their_sort_and_keep_the_mark(
+    logged_in_client: Client, household: None
+) -> None:
     food = subcategory("Food", "Groceries").category
-    query = {"period": "2026-09", "category": food.pk, "sort": "newest"}
+    query: Params = {"period": "2026-09", "category": food.pk, "sort": "newest"}
 
     page = logged_in_client.get("/spending/transactions/", query).content.decode()
 
@@ -394,9 +430,9 @@ def test_drill_down_headers_link_to_their_sort_and_keep_the_mark(logged_in_clien
     )
 
 
-def test_drill_down_ignores_an_unknown_sort(logged_in_client, household):
+def test_drill_down_ignores_an_unknown_sort(logged_in_client: Client, household: None) -> None:
     food = subcategory("Food", "Groceries").category
-    query = {"period": "2026-09", "category": food.pk}
+    query: Params = {"period": "2026-09", "category": food.pk}
 
     assert drill_rows(logged_in_client, {**query, "sort": "nonsense"}) == drill_rows(
         logged_in_client, query

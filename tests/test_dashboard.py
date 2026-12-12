@@ -3,13 +3,17 @@ from datetime import date
 
 import pytest
 from django.conf import settings
+from django.test import Client
 
 from ledger.models import Account, Transaction
+from members.models import Member
 
 pytestmark = pytest.mark.django_db
 
 
-def test_sidebar_links_to_import_and_review_queue(logged_in_client, household):
+def test_sidebar_links_to_import_and_review_queue(
+    logged_in_client: Client, household: dict[str, Member]
+) -> None:
     content = logged_in_client.get("/").content
 
     assert b'href="/import/"' in content
@@ -17,7 +21,7 @@ def test_sidebar_links_to_import_and_review_queue(logged_in_client, household):
     assert b"Review queue" in content
 
 
-def test_sidebar_pages_render_in_the_shell(logged_in_client):
+def test_sidebar_pages_render_in_the_shell(logged_in_client: Client) -> None:
     for url in ("/import/", "/review/"):
         response = logged_in_client.get(url)
 
@@ -25,7 +29,7 @@ def test_sidebar_pages_render_in_the_shell(logged_in_client):
         assert b"Pursegraph" in response.content
 
 
-def test_htmx_and_echarts_are_vendored(logged_in_client):
+def test_htmx_and_echarts_are_vendored(logged_in_client: Client) -> None:
     account = Account.objects.create(name="Joint N26", bank="n26")
     Transaction.objects.create(account=account, date=date.today(), amount=-1, description="Bread")
 
@@ -67,7 +71,7 @@ ECHARTS_SERIES = {
 }
 
 
-def test_the_echarts_recipe_registers_every_chart_the_dashboard_draws():
+def test_the_echarts_recipe_registers_every_chart_the_dashboard_draws() -> None:
     types = set(
         re.findall(r"type: '(\w+)'", (settings.BASE_DIR / "static" / "dashboard.js").read_text())
     )

@@ -9,7 +9,7 @@ from ledger.parsers import ParseError, parse
 FIXTURE = (Path(__file__).parent / "fixtures" / "revolut.csv").read_bytes()
 
 
-def test_revolut_csv_statement():
+def test_revolut_csv_statement() -> None:
     statement = parse(FIXTURE, "csv")
 
     assert statement.bank == "revolut"
@@ -22,7 +22,7 @@ def test_revolut_csv_statement():
     assert statement.skipped_count == 1
 
 
-def test_revolut_csv_rows():
+def test_revolut_csv_rows() -> None:
     rows = parse(FIXTURE, "csv").rows
 
     assert [
@@ -48,7 +48,7 @@ def test_revolut_csv_rows():
     assert all(r.counterparty_iban == "" and r.reference == "" for r in rows)
 
 
-def test_revolut_csv_keeps_the_whole_line_in_raw():
+def test_revolut_csv_keeps_the_whole_line_in_raw() -> None:
     first = parse(FIXTURE, "csv").rows[0]
 
     assert first.raw["Started Date"] == "2026-05-31 21:10:09"
@@ -56,13 +56,13 @@ def test_revolut_csv_keeps_the_whole_line_in_raw():
     assert first.raw["Description"] == "Hiša kave"
 
 
-def test_revolut_csv_leaves_correctly_encoded_text_alone():
+def test_revolut_csv_leaves_correctly_encoded_text_alone() -> None:
     content = FIXTURE.decode().replace("HiÅ¡a kave", "Hiša kave").encode()
 
     assert parse(content, "csv").rows[0].description == "Hiša kave"
 
 
-def test_revolut_csv_skips_every_row_that_is_not_completed():
+def test_revolut_csv_skips_every_row_that_is_not_completed() -> None:
     line = b"Card Payment,Current,2026-06-12 9:00:00,,Bakery,-3.2,0,EUR,REVERTED,\n"
 
     statement = parse(FIXTURE + line, "csv")
@@ -80,14 +80,14 @@ def test_revolut_csv_skips_every_row_that_is_not_completed():
         "Card Payment,Current,2026-06-12 9:00:00,2026-06-12 9:00:01,Bakery,-3.2,0,EUR,COMPLETED",
     ],
 )
-def test_revolut_csv_rejects_an_unrecognised_row(line):
+def test_revolut_csv_rejects_an_unrecognised_row(line: str) -> None:
     with pytest.raises(ParseError) as error:
         parse(FIXTURE + line.encode() + b"\n", "csv")
 
     assert str(error.value) == f"unsupported row: {line}"
 
 
-def test_a_csv_that_is_not_a_revolut_export_is_rejected():
+def test_a_csv_that_is_not_a_revolut_export_is_rejected() -> None:
     with pytest.raises(ParseError) as error:
         parse(b"Date,Amount\n2026-06-01,10\n", "csv")
 

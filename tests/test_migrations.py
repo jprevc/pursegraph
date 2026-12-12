@@ -4,12 +4,14 @@ from decimal import Decimal
 import pytest
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
+from django.db.migrations.state import StateApps
+from django.test import Client
 
 BEFORE = [("ledger", "0011_webhooks")]
 AFTER = [("ledger", "0012_source_categorizer")]
 
 
-def migrate(targets):
+def migrate(targets: list[tuple[str, str]]) -> StateApps:
     """Migrates the test database to `targets`; returns the models as they are there."""
     executor = MigrationExecutor(connection)
     executor.migrate(targets)
@@ -17,13 +19,13 @@ def migrate(targets):
     return executor.loader.project_state(targets).apps
 
 
-def sources(apps):
+def sources(apps: StateApps) -> list[tuple[str, str]]:
     rows = apps.get_model("ledger", "Transaction").objects.order_by("description")
     return list(rows.values_list("description", "source"))
 
 
 @pytest.mark.django_db(transaction=True, serialized_rollback=True)
-def test_the_llm_source_becomes_categorizer_and_back():
+def test_the_llm_source_becomes_categorizer_and_back() -> None:
     apps = migrate(BEFORE)
     account = apps.get_model("ledger", "Account").objects.create(name="Checking", bank="n26")
     for description, source in [("Suggested", "llm"), ("Matched", "rule"), ("Waiting", "")]:
@@ -51,7 +53,7 @@ def test_the_llm_source_becomes_categorizer_and_back():
 
 
 @pytest.mark.django_db(transaction=True, serialized_rollback=True)
-def test_a_token_created_before_the_rename_keeps_working(client):
+def test_a_token_created_before_the_rename_keeps_working(client: Client) -> None:
     from ledger.api_tokens import _digest
 
     apps = migrate([("ledger", "0013_drop_suggestions_unavailable")])

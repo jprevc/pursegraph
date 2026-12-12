@@ -4,10 +4,12 @@ every rule about outcomes treats one."""
 import json
 from datetime import date
 from decimal import Decimal
+from typing import TypedDict, Unpack
 
 import pytest
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
+from django.test import Client
 
 from ledger import categories, outcomes, suggestions
 from ledger.forms import RuleForm
@@ -22,23 +24,29 @@ from tests.test_rules import make_transaction
 pytestmark = pytest.mark.django_db
 
 
-def sub(category, name):
+def sub(category: str, name: str) -> Subcategory:
     return Subcategory.objects.get(category__name=category, name=name)
 
 
-def groceries():
+def groceries() -> Subcategory:
     return sub("Food", "Groceries")
 
 
-def household():
+def household() -> Subcategory:
     return sub("Home", "Furniture & household")
 
 
-def parts_of(t):
+def parts_of(t: Transaction) -> list[tuple[Subcategory | None, Decimal]]:
     return [(p.subcategory, p.amount) for p in Part.objects.filter(transaction=t)]
 
 
-def hypermarket(**outcome):
+class Outcome(TypedDict, total=False):
+    subcategory: Subcategory
+    source: str
+    is_transfer: bool
+
+
+def hypermarket(**outcome: Unpack[Outcome]) -> Transaction:
     """A €-80.00 payment, split into Groceries -50.00 and Household goods -30.00 unless `outcome` says otherwise."""
     t = make_transaction("INTERSPAR", "-80.00", **outcome)
     if not outcome:
@@ -47,7 +55,9 @@ def hypermarket(**outcome):
     return t
 
 
-def outcome_of(t):
+def outcome_of(
+    t: Transaction,
+) -> tuple[Subcategory | None, bool, bool, str, list[tuple[Subcategory | None, Decimal]]]:
     t.refresh_from_db()
     return (t.subcategory, t.is_transfer, t.is_split, t.source, parts_of(t))
 
@@ -55,7 +65,7 @@ def outcome_of(t):
 # Splitting
 
 
-def test_a_split_saves_its_parts_by_hand_and_leaves_the_review_queue():
+def test_a_split_saves_its_parts_by_hand_and_leaves_the_review_queue() -> None:
     t = make_transaction("INTERSPAR", "-80.00")
     assert Transaction.objects.in_review_queue().filter(pk=t.pk).exists()
 
@@ -68,7 +78,7 @@ def test_a_split_saves_its_parts_by_hand_and_leaves_the_review_queue():
     assert not Transaction.objects.in_review_queue().filter(pk=t.pk).exists()
 
 
-def test_a_split_reads_as_split_and_its_parts():
+def test_a_split_reads_as_split_and_its_parts() -> None:
     assert hypermarket().outcome_label == (
         "Split: Food › Groceries 50,00 €, Home › Furniture & household 30,00 €"
     )
@@ -86,7 +96,9 @@ def test_a_split_reads_as_split_and_its_parts():
         ([("groceries", "-50.005"), ("household", "-29.995")], "to the cent"),
     ],
 )
-def test_an_invalid_split_is_refused_with_a_reason_and_changes_nothing(parts, message):
+def test_an_invalid_split_is_refused_with_a_reason_and_changes_nothing(
+    parts: list[tuple[str, str]], message: str
+) -> None:
     named = {"groceries": groceries(), "household": household(), "salary": sub("Income", "Salary")}
     t = make_transaction("INTERSPAR", "-80.00", subcategory=groceries(), source=Source.RULE)
 
@@ -96,7 +108,7 @@ def test_an_invalid_split_is_refused_with_a_reason_and_changes_nothing(parts, me
     assert outcome_of(t) == (groceries(), False, False, "rule", [])
 
 
-def test_money_in_splits_into_parts_of_money_in():
+def test_money_in_splits_into_parts_of_money_in() -> None:
     t = make_transaction("Payroll", "100.00")
     salary, gifts = sub("Income", "Salary"), sub("Income", "Gifts received")
 
@@ -107,7 +119,7 @@ def test_money_in_splits_into_parts_of_money_in():
     assert outcome_of(t)[2:] == (True, "manual", [(salary, Decimal(90)), (gifts, Decimal(10))])
 
 
-def test_splitting_a_transfer_side_unpairs_both_sides():
+def test_splitting_a_transfer_side_unpairs_both_sides() -> None:
     side = make_transaction("To savings", "-80.00", is_transfer=True, source=Source.PAIRING)
     other = Transaction.objects.create(
         account=make_account("Savings", "n26"),
@@ -129,7 +141,7 @@ def test_splitting_a_transfer_side_unpairs_both_sides():
     assert (other.is_transfer, other.counterpart) == (True, None)
 
 
-def test_a_split_transaction_is_no_counterpart_for_a_transfer():
+def test_a_split_transaction_is_no_counterpart_for_a_transfer() -> None:
     split = hypermarket()
     Transaction.objects.create(
         account=make_account("Savings", "n26"),
@@ -149,7 +161,9 @@ def test_a_split_transaction_is_no_counterpart_for_a_transfer():
 # Changing it, and Undo
 
 
-def test_picking_one_outcome_replaces_the_split_and_undo_brings_it_back(logged_in_client):
+def test_picking_one_outcome_replaces_the_split_and_undo_brings_it_back(
+    logged_in_client: Client,
+) -> None:
     t = hypermarket()
     split = outcome_of(t)
 
@@ -167,7 +181,7 @@ def test_picking_one_outcome_replaces_the_split_and_undo_brings_it_back(logged_i
     )
 
 
-def test_picking_transfer_replaces_the_split():
+def test_picking_transfer_replaces_the_split() -> None:
     t = hypermarket()
 
     t.set_outcome(None, source=Source.MANUAL)
@@ -175,7 +189,7 @@ def test_picking_transfer_replaces_the_split():
     assert outcome_of(t) == (None, True, False, "manual", [])
 
 
-def test_undo_of_a_split_puts_back_the_outcome_it_replaced():
+def test_undo_of_a_split_puts_back_the_outcome_it_replaced() -> None:
     t = make_transaction("INTERSPAR", "-80.00", subcategory=groceries(), source=Source.RULE)
     t.rule = Rule.objects.create(description_contains="INTERSPAR", subcategory=groceries())
     t.save()
@@ -188,7 +202,7 @@ def test_undo_of_a_split_puts_back_the_outcome_it_replaced():
     assert t.rule is not None
 
 
-def test_undo_is_refused_once_a_parts_subcategory_is_gone():
+def test_undo_is_refused_once_a_parts_subcategory_is_gone() -> None:
     t = hypermarket()
     before = outcomes.snapshot(t)
     t.set_outcome(groceries(), source=Source.MANUAL)
@@ -203,7 +217,7 @@ def test_undo_is_refused_once_a_parts_subcategory_is_gone():
 # Rules
 
 
-def test_applying_a_rule_lists_a_split_as_set_by_hand_and_leaves_it():
+def test_applying_a_rule_lists_a_split_as_set_by_hand_and_leaves_it() -> None:
     t = hypermarket()
     rule = Rule.objects.create(description_contains="interspar", subcategory=groceries())
 
@@ -214,7 +228,7 @@ def test_applying_a_rule_lists_a_split_as_set_by_hand_and_leaves_it():
     assert outcome_of(t)[2:4] == (True, "manual")
 
 
-def test_make_a_rule_from_a_split_names_no_outcome():
+def test_make_a_rule_from_a_split_names_no_outcome() -> None:
     form = RuleForm.from_transaction(hypermarket())
 
     assert form.initial == {"description_contains": "INTERSPAR"}
@@ -223,7 +237,7 @@ def test_make_a_rule_from_a_split_names_no_outcome():
 # Categorizers
 
 
-def test_a_split_is_never_a_categorizer_example_nor_waits_for_a_suggestion():
+def test_a_split_is_never_a_categorizer_example_nor_waits_for_a_suggestion() -> None:
     hypermarket()
     make_transaction("HOFER", subcategory=groceries(), source=Source.MANUAL)
     make_transaction("Unknown shop")
@@ -237,7 +251,7 @@ def test_a_split_is_never_a_categorizer_example_nor_waits_for_a_suggestion():
 # Deleting Subcategories and Categories
 
 
-def test_deleting_a_subcategory_merges_the_parts_that_meet_in_the_catch_all():
+def test_deleting_a_subcategory_merges_the_parts_that_meet_in_the_catch_all() -> None:
     food_other = sub("Food", "Other")
     takeaway = sub("Food", "Fast food & takeaway")
     t = make_transaction("INTERSPAR", "-80.00")
@@ -271,7 +285,7 @@ def test_deleting_a_subcategory_merges_the_parts_that_meet_in_the_catch_all():
     )
 
 
-def test_a_split_left_with_one_part_becomes_a_plain_outcome_by_hand():
+def test_a_split_left_with_one_part_becomes_a_plain_outcome_by_hand() -> None:
     food_other = sub("Food", "Other")
     t = make_transaction("INTERSPAR", "-80.00")
     outcomes.split(t, [(groceries(), Decimal("-50.00")), (food_other, Decimal("-30.00"))])
@@ -281,7 +295,7 @@ def test_a_split_left_with_one_part_becomes_a_plain_outcome_by_hand():
     assert outcome_of(t) == (food_other, False, False, "manual", [])
 
 
-def test_a_category_holding_parts_counts_them_and_cant_be_deleted():
+def test_a_category_holding_parts_counts_them_and_cant_be_deleted() -> None:
     hypermarket()
     home = household().category
     categories.delete_subcategory(household())
@@ -296,12 +310,12 @@ def test_a_category_holding_parts_counts_them_and_cant_be_deleted():
 
 
 @pytest.fixture
-def statement(logged_in_client):
+def statement(logged_in_client: Client) -> Statement:
     upload(logged_in_client)
     return Statement.objects.get()
 
 
-def split_mercator(stored_amount, **stored):
+def split_mercator(stored_amount: str, **stored: object) -> Transaction:
     """Mercator Žalec (-12.34 on its Statement), stored as `stored_amount` and split in two halves."""
     t = Transaction.objects.get(description="Mercator Žalec")
     Transaction.objects.filter(pk=t.pk).update(amount=Decimal(stored_amount), **stored)
@@ -311,7 +325,9 @@ def split_mercator(stored_amount, **stored):
     return t
 
 
-def test_a_reparse_that_changes_a_splits_amount_drops_it_into_the_review_queue(statement):
+def test_a_reparse_that_changes_a_splits_amount_drops_it_into_the_review_queue(
+    statement: Statement,
+) -> None:
     t = split_mercator("-20.00")
 
     changes = apply_changes(reparse(statement))
@@ -328,7 +344,7 @@ def test_a_reparse_that_changes_a_splits_amount_drops_it_into_the_review_queue(s
     ]
 
 
-def test_a_reparse_that_keeps_a_splits_amount_keeps_it(statement):
+def test_a_reparse_that_keeps_a_splits_amount_keeps_it(statement: Statement) -> None:
     t = split_mercator("-12.34", description="Mercator Zalec")
 
     assert apply_changes(reparse(statement)) == []
@@ -337,7 +353,7 @@ def test_a_reparse_that_keeps_a_splits_amount_keeps_it(statement):
     assert t.description == "Mercator Žalec"
 
 
-def test_deleting_a_statement_removes_its_transactions_parts(statement):
+def test_deleting_a_statement_removes_its_transactions_parts(statement: Statement) -> None:
     split_mercator("-12.34")
     assert statement.lost_manual_outcome_count() == 1
 
@@ -350,7 +366,7 @@ def test_deleting_a_statement_removes_its_transactions_parts(statement):
 
 
 @pytest.mark.django_db(transaction=True, serialized_rollback=True)
-def test_the_migration_leaves_existing_outcomes_as_they_were():
+def test_the_migration_leaves_existing_outcomes_as_they_were() -> None:
     executor = MigrationExecutor(connection)
     before = [("ledger", "0013_drop_suggestions_unavailable")]
     executor.migrate(before)

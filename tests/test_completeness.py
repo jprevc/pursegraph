@@ -5,12 +5,15 @@ import html
 import re
 from datetime import date
 from itertools import count
+from typing import TypedDict
 
 import pytest
+from django.test import Client
 
 from ledger.models import Account, Category, Statement
+from members.models import Member
 
-from .conftest import EUR, make_account, view_chart
+from .conftest import EUR, Params, make_account, view_chart
 
 pytestmark = pytest.mark.django_db
 
@@ -19,11 +22,11 @@ _sha = count()
 
 
 @pytest.fixture(autouse=True)
-def today(monkeypatch):
+def today(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("dashboard.periods.today", lambda: TODAY)
 
 
-def statement(account, start, end, member):
+def statement(account: Account, start: date, end: date, member: Member) -> Statement:
     return Statement.objects.create(
         account=account,
         format=Statement.Format.CSV,
@@ -37,8 +40,20 @@ def statement(account, start, end, member):
     )
 
 
+Covered = TypedDict(
+    "Covered",
+    {
+        "ana": Member,
+        "marko": Member,
+        "Ana's Sparkasse": Account,
+        "Joint Revolut": Account,
+        "Marko's N26": Account,
+    },
+)
+
+
 @pytest.fixture
-def covered(household):
+def covered(household: dict[str, Member]) -> Covered:
     """Ana's Sparkasse is covered from 1 Jan 2026 up to today, the Joint Revolut from 1 Feb, and Marko's N26 from
     1 Jan to 30 Sep, without July."""
     ana = household["ana"]
@@ -47,27 +62,35 @@ def covered(household):
     statement(accounts["Joint Revolut"], date(2026, 2, 1), TODAY, ana)
     statement(accounts["Marko's N26"], date(2026, 1, 1), date(2026, 6, 30), ana)
     statement(accounts["Marko's N26"], date(2026, 8, 1), date(2026, 9, 30), ana)
-    return {**household, **accounts}
+    return Covered(
+        {
+            "ana": household["ana"],
+            "marko": household["marko"],
+            "Ana's Sparkasse": accounts["Ana's Sparkasse"],
+            "Joint Revolut": accounts["Joint Revolut"],
+            "Marko's N26": accounts["Marko's N26"],
+        }
+    )
 
 
-def found(pattern, text):
+def found(pattern: str, text: str) -> str:
     """The first group of `pattern` in `text`, which must be there."""
     match = re.search(pattern, text, re.S)
     assert match, f"no {pattern!r}"
     return match[1]
 
 
-def page(client, url, params=None):
+def page(client: Client, url: str, params: Params | None = None) -> str:
     return client.get(url, params or {}).content.decode()
 
 
-def previous_link(content):
+def previous_link(content: str) -> re.Match[str] | None:
     return re.search(r'<a [^>]*aria-label="Previous period"', content)
 
 
 def test_the_stepper_stops_at_the_households_first_coverage_day_whatever_the_filters(
-    logged_in_client, covered
-):
+    logged_in_client: Client, covered: Covered
+) -> None:
     assert not previous_link(page(logged_in_client, "/spending/", {"period": "2026-01"}))
     assert not previous_link(page(logged_in_client, "/spending/", {"period": "2026-Q1"}))
     joint = covered["Joint Revolut"]
@@ -79,7 +102,9 @@ def test_the_stepper_stops_at_the_households_first_coverage_day_whatever_the_fil
 LAST_12 = {"period": "last12-2026-10"}
 
 
-def test_each_month_of_a_chart_carries_its_state_and_why(logged_in_client, covered):
+def test_each_month_of_a_chart_carries_its_state_and_why(
+    logged_in_client: Client, covered: Covered
+) -> None:
     chart = view_chart(page(logged_in_client, "/cashflow/", LAST_12), "cashflow")
     assert chart["months"][0] == "Nov 2025"
     assert chart["states"] == [
@@ -99,7 +124,9 @@ def test_each_month_of_a_chart_carries_its_state_and_why(logged_in_client, cover
     assert reasons["Aug 2026"] == ""
 
 
-def test_only_the_accounts_the_filters_include_count(logged_in_client, covered):
+def test_only_the_accounts_the_filters_include_count(
+    logged_in_client: Client, covered: Covered
+) -> None:
     ana = covered["ana"].pk
     chart = view_chart(page(logged_in_client, "/cashflow/", {**LAST_12, "member": ana}), "cashflow")
     states = dict(zip(chart["months"], chart["states"], strict=True))
@@ -111,7 +138,9 @@ def test_only_the_accounts_the_filters_include_count(logged_in_client, covered):
     assert chart["reasons"][-1] == "So far, to 17 Oct"
 
 
-def test_a_not_tracked_month_has_no_figures_rather_than_zeros(logged_in_client, covered):
+def test_a_not_tracked_month_has_no_figures_rather_than_zeros(
+    logged_in_client: Client, covered: Covered
+) -> None:
     cashflow = view_chart(page(logged_in_client, "/cashflow/", LAST_12), "cashflow")
     assert cashflow["in"][:3] == [None, None, 0]
     assert cashflow["net"][:2] == [None, None]
@@ -120,13 +149,15 @@ def test_a_not_tracked_month_has_no_figures_rather_than_zeros(logged_in_client, 
     assert trends["states"][:3] == ["not_tracked", "not_tracked", "partly_tracked"]
 
 
-def header_line(content):
+def header_line(content: str) -> str | None:
     """The words of the line between the view bar and the stat tiles, if any."""
     line = re.search(r'<p class="completeness">(.*?)</p>', content, re.S)
     return line and re.sub(r"[ \n]+", " ", html.unescape(re.sub(r"<[^>]+>", "", line[1]))).strip()
 
 
-def test_the_header_line_names_the_gaps_and_who_is_tracked_from_when(logged_in_client, covered):
+def test_the_header_line_names_the_gaps_and_who_is_tracked_from_when(
+    logged_in_client: Client, covered: Covered
+) -> None:
     content = page(logged_in_client, "/cashflow/", LAST_12)
     assert header_line(content) == (
         "Incomplete: no Statements yet from Marko's N26 for 1–31 Jul, 1–17 Oct"
@@ -138,19 +169,25 @@ def test_the_header_line_names_the_gaps_and_who_is_tracked_from_when(logged_in_c
     assert re.search(r'<a href="/review/[^"]*">12,30', line)
 
 
-def test_the_header_line_says_how_much_still_awaits_review(logged_in_client, covered):
+def test_the_header_line_says_how_much_still_awaits_review(
+    logged_in_client: Client, covered: Covered
+) -> None:
     content = page(logged_in_client, "/spending/", {"period": "2026-09"})
     assert header_line(content) == f"12,30{EUR} (5\u00a0%) still awaiting review"
 
 
-def test_a_complete_or_merely_running_period_has_no_header_line(logged_in_client, covered):
+def test_a_complete_or_merely_running_period_has_no_header_line(
+    logged_in_client: Client, covered: Covered
+) -> None:
     assert header_line(page(logged_in_client, "/spending/", {"period": "2026-08"})) is None
     ana = covered["ana"].pk
     running = page(logged_in_client, "/spending/", {"period": "2026-10", "member": ana})
     assert header_line(running) is None
 
 
-def test_past_two_accounts_the_rest_of_the_gaps_collapse(logged_in_client, covered):
+def test_past_two_accounts_the_rest_of_the_gaps_collapse(
+    logged_in_client: Client, covered: Covered
+) -> None:
     for name in ("Ana's N26", "Marko's Revolut", "Joint N26"):
         account = make_account(name, "n26", covered["ana"])
         statement(account, date(2026, 1, 1), date(2026, 6, 30), covered["ana"])
@@ -164,11 +201,11 @@ def test_past_two_accounts_the_rest_of_the_gaps_collapse(logged_in_client, cover
     )
 
 
-def words(fragment):
+def words(fragment: str) -> str:
     return re.sub(r"[ \n]+", " ", html.unescape(re.sub(r"<[^>]+>", " ", fragment))).strip()
 
 
-def table_rows(content):
+def table_rows(content: str) -> list[list[str]]:
     """Each row of a view's table as the words of its cells, head row first."""
     table = found(r'<table class="view-table">(.*?)</table>', content)
     return [
@@ -177,7 +214,9 @@ def table_rows(content):
     ]
 
 
-def test_a_tables_months_carry_their_state_in_words(logged_in_client, covered):
+def test_a_tables_months_carry_their_state_in_words(
+    logged_in_client: Client, covered: Covered
+) -> None:
     rows = {row[0]: row[1:] for row in table_rows(page(logged_in_client, "/cashflow/", LAST_12))}
     assert rows["Nov 2025"] == ["—", "—", "—"]
     assert "Jan 2026 (partly tracked)" in rows
@@ -190,19 +229,23 @@ def test_a_tables_months_carry_their_state_in_words(logged_in_client, covered):
     assert filtered[-2][0] == "Oct 2026 (so far)"
 
 
-def test_category_trends_columns_carry_their_state(logged_in_client, covered):
+def test_category_trends_columns_carry_their_state(
+    logged_in_client: Client, covered: Covered
+) -> None:
     head, food, *_rest = table_rows(page(logged_in_client, "/trends/", LAST_12))
     assert head[1:4] == ["Nov", "Dec", "Jan (partly tracked)"]
     assert head[9] == "Jul (partial)"
     assert food[1:4] == ["—", "—", f"0,00{EUR}"]
 
 
-def comparisons(content):
+def comparisons(content: str) -> list[str]:
     return [words(c) for c in re.findall(r'<p class="compare">(.*?)</p>', content, re.S)]
 
 
-def test_a_tile_does_not_compare_with_an_incomplete_period(logged_in_client, covered):
-    def compared(period):
+def test_a_tile_does_not_compare_with_an_incomplete_period(
+    logged_in_client: Client, covered: Covered
+) -> None:
+    def compared(period: str) -> set[str]:
         return set(comparisons(page(logged_in_client, "/spending/", {"period": period})))
 
     assert compared("2026-07") == {"Not comparable: July is incomplete"}
@@ -215,10 +258,12 @@ def test_a_tile_does_not_compare_with_an_incomplete_period(logged_in_client, cov
     assert compared("2026-03") == {"Same as February"}
 
 
-def test_the_drill_down_title_carries_the_periods_qualifier(logged_in_client, covered):
+def test_the_drill_down_title_carries_the_periods_qualifier(
+    logged_in_client: Client, covered: Covered
+) -> None:
     food = Category.objects.get(name="Food").pk
 
-    def title(period):
+    def title(period: str) -> str:
         content = page(
             logged_in_client, "/spending/transactions/", {"period": period, "category": food}
         )
@@ -228,14 +273,17 @@ def test_the_drill_down_title_carries_the_periods_qualifier(logged_in_client, co
     assert title("2026-09") == "Food · September 2026"
 
 
-def not_tracked_card(content):
+def not_tracked_card(content: str) -> str | None:
     card = re.search(r'<section class="panel not-tracked"(.*?)</section>', content, re.S)
     return card and card[1]
 
 
-def test_a_period_wholly_before_any_coverage_shows_the_not_tracked_card(logged_in_client, covered):
+def test_a_period_wholly_before_any_coverage_shows_the_not_tracked_card(
+    logged_in_client: Client, covered: Covered
+) -> None:
     content = page(logged_in_client, "/spending/", {"period": "2025-11"})
     card = not_tracked_card(content)
+    assert card
     assert "No Statements cover November 2025 yet" in words(card)
     assert (
         "Ana's Sparkasse, Joint Revolut and Marko's N26 are tracked from 1 Jan 2026."
@@ -253,11 +301,12 @@ def test_a_period_wholly_before_any_coverage_shows_the_not_tracked_card(logged_i
 
 
 def test_the_not_tracked_card_names_only_the_accounts_the_filters_include(
-    logged_in_client, covered
-):
+    logged_in_client: Client, covered: Covered
+) -> None:
     joint = covered["Joint Revolut"].pk
     content = page(logged_in_client, "/cashflow/", {"period": "2026-01", "account": joint})
     card = not_tracked_card(content)
+    assert card
     assert "No Statements cover January 2026 yet" in words(card)
     assert "Joint Revolut is tracked from 1 Feb 2026." in words(card)
     assert "Go to February 2026" in card
@@ -266,8 +315,11 @@ def test_the_not_tracked_card_names_only_the_accounts_the_filters_include(
     )
 
 
-def test_the_not_tracked_card_has_a_coverage_timeline(logged_in_client, covered):
+def test_the_not_tracked_card_has_a_coverage_timeline(
+    logged_in_client: Client, covered: Covered
+) -> None:
     card = not_tracked_card(page(logged_in_client, "/spending/", {"period": "2025-11"}))
+    assert card
     # Read out as a list: each included Account and its stretches with Statements, from the Household's first
     # Coverage month to the running month.
     timeline = found(r'<ul class="sr">(.*?)</ul>', card)
@@ -278,13 +330,15 @@ def test_the_not_tracked_card_has_a_coverage_timeline(logged_in_client, covered)
     ]
 
 
-def test_a_partly_covered_period_shows_its_view(logged_in_client, covered):
+def test_a_partly_covered_period_shows_its_view(logged_in_client: Client, covered: Covered) -> None:
     content = page(logged_in_client, "/spending/", {"period": "2026-01"})
     assert not not_tracked_card(content)
     assert 'class="tiles"' in content
 
 
-def test_an_account_tracked_later_is_named_even_in_a_partial_month(logged_in_client, covered):
+def test_an_account_tracked_later_is_named_even_in_a_partial_month(
+    logged_in_client: Client, covered: Covered
+) -> None:
     later = make_account("Luka's Revolut", "revolut", covered["ana"])
     statement(later, date(2026, 8, 1), TODAY, covered["ana"])
     line = header_line(page(logged_in_client, "/spending/", {"period": "2026-07"}))
@@ -294,8 +348,10 @@ def test_an_account_tracked_later_is_named_even_in_a_partial_month(logged_in_cli
     )
 
 
-def test_a_month_marks_drill_down_takes_its_months_qualifier(logged_in_client, covered):
-    def title(key):
+def test_a_month_marks_drill_down_takes_its_months_qualifier(
+    logged_in_client: Client, covered: Covered
+) -> None:
+    def title(key: str) -> str:
         content = page(logged_in_client, "/cashflow/transactions/", {**LAST_12, "key": key})
         return words(found(r'<h2 id="drill-heading">(.*?)</h2>', content))
 
@@ -303,13 +359,17 @@ def test_a_month_marks_drill_down_takes_its_months_qualifier(logged_in_client, c
     assert title("2026-07:in").endswith("(partial)")
 
 
-def test_the_running_month_is_named_on_the_chart_whatever_its_state(logged_in_client, covered):
+def test_the_running_month_is_named_on_the_chart_whatever_its_state(
+    logged_in_client: Client, covered: Covered
+) -> None:
     chart = view_chart(page(logged_in_client, "/cashflow/", LAST_12), "cashflow")
     assert chart["running"] == "2026-10"
     assert chart["states"][-1] == "partial"
 
 
-def test_three_accounts_expand_into_a_list_ending_with_and(logged_in_client, covered):
+def test_three_accounts_expand_into_a_list_ending_with_and(
+    logged_in_client: Client, covered: Covered
+) -> None:
     account = make_account("Ana's N26", "n26", covered["ana"])
     statement(account, date(2026, 1, 1), date(2026, 6, 30), covered["ana"])
     joint = Account.objects.get(name="Joint Revolut")
