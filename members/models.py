@@ -12,3 +12,8 @@ class Member(AbstractUser):
     class Meta:
         verbose_name = _("member")
         verbose_name_plural = _("members")
+
+    @property
+    def shown_name(self) -> str:
+        """The name to show for this Member: the full name, or the username when that is blank."""
+        return self.get_full_name() or self.get_username()

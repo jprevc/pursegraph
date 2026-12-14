@@ -7,7 +7,7 @@
     <div class="field"><label for="{{ form.bank.id_for_label }}">{{ form.bank.label }}</label>{{ form.bank }}<p class="helptext">{{ form.bank.help_text }}</p>{{ form.bank.errors }}</div>
     <fieldset class="field">
       <legend>{{ form.owners.label }}</legend>
-      <div class="checks">{% for box in form.owners %}<label>{{ box.tag }} {{ box.data.value.instance.get_full_name|default:box.data.value.instance.get_username }}</label>{% endfor %}</div>
+      <div class="checks">{% for box in form.owners %}<label>{{ box.tag }} {{ box.data.value.instance.shown_name }}</label>{% endfor %}</div>
       <p class="helptext">{{ form.owners.help_text }}</p>{{ form.owners.errors }}
     </fieldset>
     <div class="field"><label for="{{ form.ibans.id_for_label }}">{{ form.ibans.label }}</label>{{ form.ibans }}<p class="helptext">{{ form.ibans.help_text }}</p>{{ form.ibans.errors }}</div>
