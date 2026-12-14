@@ -112,7 +112,7 @@ def _link(request, member, *, invite: bool, new=False):
         "members/_link_dialog.html",
         {
             "member": member,
-            "name": _name(member),
+            "name": member.shown_name,
             "link": set_password_link(request, member),
             "invite": invite,
             "expires": timezone.localtime(
@@ -147,7 +147,7 @@ def set_active(request, pk):
             return _stepped(
                 request,
                 _("%(name)s is the last active admin and can't be deactivated.")
-                % {"name": _name(member)},
+                % {"name": member.shown_name},
                 refused=True,
             )
         # An inactive Member's session stops working: the auth backend no longer returns them.
@@ -155,7 +155,7 @@ def set_active(request, pk):
         member.save(update_fields=["is_active"])
     said = (
         _("%(name)s is active again and can log in.") if active else _("%(name)s is deactivated.")
-    ) % {"name": _name(member)}
+    ) % {"name": member.shown_name}
     return _stepped(request, said)
 
 
@@ -173,13 +173,13 @@ def set_admin(request, pk):
             return _stepped(
                 request,
                 _("%(name)s is the last active admin and can't lose the admin flag.")
-                % {"name": _name(member)},
+                % {"name": member.shown_name},
                 refused=True,
             )
         member.is_admin = admin
         member.save(update_fields=["is_admin"])
     said = (_("%(name)s is now an admin.") if admin else _("%(name)s is no longer an admin.")) % {
-        "name": _name(member)
+        "name": member.shown_name
     }
     return _stepped(request, said)
 
@@ -189,7 +189,7 @@ def set_admin(request, pk):
 def rename(request, pk):
     """Renames a Member through a dialog with their name. Only admins rename, any Member, deactivated ones too."""
     member = get_object_or_404(get_user_model(), pk=pk)
-    before = _name(member)
+    before = member.shown_name
     form = RenameMemberForm(request.POST or None, initial={"name": member.get_full_name()})
     if not form.is_valid():
         return _dialog(
@@ -201,7 +201,7 @@ def rename(request, pk):
     member.first_name, member.last_name = form.cleaned_data["name"], ""
     member.save(update_fields=["first_name", "last_name"])
     return _dialog_done(
-        request, _("%(before)s is now %(after)s.") % {"before": before, "after": _name(member)}
+        request, _("%(before)s is now %(after)s.") % {"before": before, "after": member.shown_name}
     )
 
 
@@ -235,10 +235,6 @@ def _stepped(request, said: str, *, refused=False):
         (messages.error if refused else messages.success)(request, said)
         return redirect("members")
     return announce(_members_page(request), said)
-
-
-def _name(member) -> str:
-    return member.get_full_name() or member.get_username()
 
 
 def _locked_member(pk):

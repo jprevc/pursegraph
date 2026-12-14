@@ -67,14 +67,14 @@
         <legend class="sr">{% translate "Account" %}</legend>
         {{ f.account.errors }}
         {% for a in f.accounts %}
-        <label class="option"><input type="radio" name="account" value="{{ a.pk }}" id="{{ f.account.auto_id }}_{{ a.pk }}"{% if f.account.value|stringformat:"s" == a.pk|stringformat:"s" %} checked{% endif %}> <span>{{ a.name }} <span class="muted">· {% for o in a.owners.all %}{{ o.get_full_name|default:o.get_username }}{% if not forloop.last %}, {% endif %}{% endfor %}</span></span></label>
+        <label class="option"><input type="radio" name="account" value="{{ a.pk }}" id="{{ f.account.auto_id }}_{{ a.pk }}"{% if f.account.value|stringformat:"s" == a.pk|stringformat:"s" %} checked{% endif %}> <span>{{ a.name }} <span class="muted">· {% for o in a.owners.all %}{{ o.shown_name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span></span></label>
         {% endfor %}
         <label class="option"><input type="radio" name="account" value="new" id="{{ f.account.auto_id }}_new"{% if f.account.value == "new" %} checked{% endif %}> <span>{% blocktranslate with bank=step.bank %}A new {{ bank }} Account{% endblocktranslate %}</span></label>
         <div class="new-account">
           <div class="field"><label for="{{ f.new_account_name.id_for_label }}">{{ f.new_account_name.label }}</label>{{ f.new_account_name }}{{ f.new_account_name.errors }}</div>
           <fieldset class="field">
             <legend>{{ f.owners.label }}</legend>
-            <div class="checks">{% for box in f.owners %}<label>{{ box.tag }} {{ box.data.value.instance.get_full_name|default:box.data.value.instance.get_username }}</label>{% endfor %}</div>
+            <div class="checks">{% for box in f.owners %}<label>{{ box.tag }} {{ box.data.value.instance.shown_name }}</label>{% endfor %}</div>
             <p class="helptext">{{ f.owners.help_text }}</p>
           </fieldset>
         </div>

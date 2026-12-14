@@ -669,3 +669,10 @@ def test_the_shell_shows_the_members_name_or_their_username(
     assert unnamed[1] == "boris · Admin"
     assert re.search(r">V</span>\s*<span class=\"who\">Vera Novak<small>Admin", named[0])
     assert named[1] == "Vera Novak · Admin"
+
+
+def test_shown_name_is_full_name_else_username(db: None) -> None:
+    named = Member(username="jo", first_name="Jo", last_name="Smith")
+    bare = Member(username="jo2")
+    assert named.shown_name == "Jo Smith"
+    assert bare.shown_name == "jo2"

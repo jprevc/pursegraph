@@ -1,9 +1,9 @@
 {% load i18n icons %}{# One Member's row in their role card: who they are, then what can be done to them. #}
 <li class="member-row">
   <div class="m-row">
-    <span class="avatar" aria-hidden="true">{{ m.get_full_name|default:m.get_username|first|upper }}</span>
+    <span class="avatar" aria-hidden="true">{{ m.shown_name|first|upper }}</span>
     <div class="m-who">
-      <span class="m-name">{{ m.get_full_name|default:m.get_username }}{% if m.pk == user.pk %} <span class="tag you">{% translate "You" %}</span>{% endif %}</span>
+      <span class="m-name">{{ m.shown_name }}{% if m.pk == user.pk %} <span class="tag you">{% translate "You" %}</span>{% endif %}</span>
       <span class="m-sub">{{ m.get_username }} · {% for a in m.accounts.all %}{{ a.name }}{% if not forloop.last %}, {% endif %}{% empty %}{% translate "no Accounts of their own" %}{% endfor %}</span>
     </div>
     {% if m.is_active and not m.has_usable_password %}<span class="tag quiet">{% blocktranslate with date=m.date_joined|date:"j M" %}Hasn't set a password · invited {{ date }}{% endblocktranslate %}</span>{% endif %}
@@ -29,6 +29,6 @@
       {% endif %}
     </div>
   </div>
-  {% if m.last_admin %}<p class="reason" id="last-admin-{{ m.pk }}">{% icon "info" %}<span>{% if m.pk == user.pk %}{% translate "You are the only active admin. Make someone else an admin first." %}{% else %}{% blocktranslate with name=m.get_full_name|default:m.get_username %}{{ name }} is the only active admin. Make someone else an admin first.{% endblocktranslate %}{% endif %}</span></p>{% endif %}
+  {% if m.last_admin %}<p class="reason" id="last-admin-{{ m.pk }}">{% icon "info" %}<span>{% if m.pk == user.pk %}{% translate "You are the only active admin. Make someone else an admin first." %}{% else %}{% blocktranslate with name=m.shown_name %}{{ name }} is the only active admin. Make someone else an admin first.{% endblocktranslate %}{% endif %}</span></p>{% endif %}
   <div id="confirm-member-{{ m.pk }}" data-confirm-slot>{% if confirm.1 == m.pk %}{% include "members/_confirm_member.html" with kind=confirm.0 %}{% endif %}</div>
 </li>

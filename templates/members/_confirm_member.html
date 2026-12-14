@@ -1,5 +1,5 @@
 {% load i18n %}{# Making a Member an admin or deactivating them, confirmed inline under their row (docs/design/admin.md). #}
-{% with name=m.get_full_name|default:m.get_username %}
+{% with name=m.shown_name %}
 {% if kind == "admin" %}
 <form class="confirm" method="post" action="{% url 'member_admin' m.pk %}" hx-post="{% url 'member_admin' m.pk %}" hx-target="#roles" hx-swap="outerHTML" data-action>
   {% csrf_token %}<input type="hidden" name="admin" value="1">

@@ -17,7 +17,7 @@
         <div class="t-row">
           <div class="t-who">
             <span class="t-name">{{ token.name }}</span>
-            <span class="t-sub">{% blocktranslate with day=token.created_at|date:"j M Y" %}created {{ day }}{% endblocktranslate %}{% if token.created_by %} {% blocktranslate with name=token.created_by.get_full_name|default:token.created_by.get_username %}by {{ name }}{% endblocktranslate %}{% endif %} · {% if token.last_used_at %}{% blocktranslate with moment=token.last_used_at|date:"j M Y H:i" %}last used {{ moment }}{% endblocktranslate %}{% else %}{% translate "never used" %}{% endif %}</span>
+            <span class="t-sub">{% blocktranslate with day=token.created_at|date:"j M Y" %}created {{ day }}{% endblocktranslate %}{% if token.created_by %} {% blocktranslate with name=token.created_by.shown_name %}by {{ name }}{% endblocktranslate %}{% endif %} · {% if token.last_used_at %}{% blocktranslate with moment=token.last_used_at|date:"j M Y H:i" %}last used {{ moment }}{% endblocktranslate %}{% else %}{% translate "never used" %}{% endif %}</span>
           </div>
           <a class="button ghost sm" href="{% url 'revoke_token' token.pk %}" hx-get="{% url 'revoke_token' token.pk %}" hx-target="#confirm-token-{{ token.pk }}" hx-swap="innerHTML" data-confirm-opener>{% translate "Revoke" %}</a>
         </div>

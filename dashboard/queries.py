@@ -459,7 +459,7 @@ def buckets() -> tuple[dict[int, str], dict[str, str]]:
         owners = list(account.owners.all())
         if len(owners) == 1:
             key = str(owners[0].pk)
-            labels[key] = owners[0].get_full_name() or owners[0].get_username()
+            labels[key] = owners[0].shown_name
         else:
             key = JOINT
         of_account[account.pk] = key
