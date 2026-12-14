@@ -30,6 +30,7 @@ class CategoryEditRefused(Exception):
 
 
 def add_category(name: str, kind: str) -> Category:
+    """Returns a new Category of that kind, last in its list, with its catch-all Subcategory."""
     with transaction.atomic():
         category = Category.objects.create(
             name=name, kind=kind, position=_next_position(Category.objects.all())
@@ -103,6 +104,11 @@ def delete_subcategory(subcategory: Subcategory) -> Subcategory:
 
 
 def _move_parts(subcategory: Subcategory, catch_all: Subcategory) -> None:
+    """Moves a Subcategory's Parts into its Category's catch-all Subcategory.
+
+    Parts of one Split that end up in the same Subcategory are merged. A Split left with one Part
+    becomes a plain Transaction in that Part's Subcategory, decided by a Member.
+    """
     split_pks = list(subcategory.parts.values_list("transaction", flat=True))
     if not split_pks:
         return
@@ -136,6 +142,10 @@ def _move_parts(subcategory: Subcategory, catch_all: Subcategory) -> None:
 
 
 def delete_category(category: Category) -> None:
+    """Deletes the Category.
+
+    :raises CategoryEditRefused: when Transactions or Rules still use it.
+    """
     if (
         Transaction.objects.filter(subcategory__category=category).exists()
         or Part.objects.filter(subcategory__category=category).exists()

@@ -39,6 +39,7 @@ class SwapAwareLoginRequiredMiddleware(LoginRequiredMiddleware):
     whole page to log in, rather than a redirect that HTMX would follow and swap the login form into the region."""
 
     def handle_no_permission(self, request, view_func):
+        """Returns the response for a request without permission: a 401 with an `HX-Redirect` to the login page for an HTMX request, else the usual one."""
         if not request.headers.get("HX-Request"):
             return super().handle_no_permission(request, view_func)
         login = redirect_to_login(

@@ -90,6 +90,10 @@ class ReparseResult:
 
 
 def reparse(statement: Statement) -> ReparseResult:
+    """Returns what parsing the Statement's stored file again would change, without saving anything.
+
+    The result's error says why it could not be compared: a missing file, a parse failure, or balances or totals that don't match.
+    """
     result = ReparseResult(statement)
     name = statement.file.name
     if not name or not statement.file.storage.exists(name):
@@ -149,6 +153,10 @@ def _statement_changes(statement: Statement, parsed: ParsedStatement) -> list[Fi
 def _compared_fields(
     transaction: Transaction, row: ParsedRow, duplicate_ids: set[int]
 ) -> tuple[str, ...]:
+    """Returns the names of the fields to compare between the Transaction and the parsed row.
+
+    A Duplicate is compared on its amount alone, plus the rest of the Duplicate fields where both have a running balance.
+    """
     if transaction.pk not in duplicate_ids:
         return ROW_FIELDS
     # Like the Duplicate check, the running balance counts only where both have one.

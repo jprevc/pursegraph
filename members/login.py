@@ -35,6 +35,7 @@ class LoginView(auth_views.LoginView):
     redirect_authenticated_user = True
 
     def form_invalid(self, form):
+        """Returns the login page again with the form's errors, and how many tries are left once the username has failed often enough."""
         username = form.data.get("username", "")
         tries_left = None
         if form.non_field_errors() and username:

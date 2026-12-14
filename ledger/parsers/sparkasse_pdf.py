@@ -58,6 +58,10 @@ NAME_WITH_AMOUNT = re.compile(rf" {MONEY}$|^{MONEY}$")
 
 
 def parse(text: str) -> ParsedStatement:
+    """Returns the Sparkasse Statement's text as a ParsedStatement.
+
+    :raises ParseError: when the IBAN, period or EUR totals are missing.
+    """
     iban, period, summary = (pattern.search(text) for pattern in (OWN_IBAN, PERIOD, SUMMARY))
     if not (iban and period and summary):
         raise ParseError(_("The Sparkasse Statement has no IBAN, period or EUR totals."))
@@ -83,7 +87,32 @@ def parse(text: str) -> ParsedStatement:
     )
 
 
+def _finish_row(
+    row: list[str],
+    rows: list[ParsedRow],
+    sign: int | None,
+    period_start: date,
+    period_end: date,
+) -> None:
+    """Parses the lines read so far as one row, appends it to `rows` and empties `row`; does nothing for no lines.
+
+    :param row: the lines of the row being read
+    :param rows: the rows read so far
+    :param sign: 1 inside the PRILIVI section, -1 inside ODLIVI
+    :param period_start: the Statement's first day, to date rows that print no year
+    :param period_end: the Statement's last day
+    """
+    if row:
+        assert sign is not None  # a row is only started inside a PRILIVI/ODLIVI section
+        rows.append(_row(row.copy(), sign, period_start, period_end))
+        row.clear()
+
+
 def _rows(text: str, period_start: date, period_end: date) -> list[ParsedRow]:
+    """Returns the rows of the Statement's EUR block, signed by the money in or money out section they sit in.
+
+    :raises ParseError: when there is no EUR block or closing balance, or a row is unsupported.
+    """
     lines = iter(text.splitlines())
     # Consumes everything up to the EUR block's heading.
     if not any(EUR_BLOCK.match(line) for line in lines):
@@ -92,24 +121,18 @@ def _rows(text: str, period_start: date, period_end: date) -> list[ParsedRow]:
     sign: int | None = None
     row: list[str] = []  # the lines of the row being read
 
-    def finish_row():
-        if row:
-            assert sign is not None  # a row is only started inside a PRILIVI/ODLIVI section
-            rows.append(_row(row.copy(), sign, period_start, period_end))
-            row.clear()
-
     for line in lines:
         if EUR_BLOCK_END.match(line):
             break
         if NOISE.match(line):
             continue
         if line in SECTION_SIGN or SECTION_END.match(line):
-            finish_row()
+            _finish_row(row, rows, sign, period_start, period_end)
             sign = SECTION_SIGN.get(line)
         elif sign is None:
             raise ParseError.unsupported_row(line)
         elif DATED.match(line) and _has_second_line(row):
-            finish_row()
+            _finish_row(row, rows, sign, period_start, period_end)
             row.append(line)
         elif row or DATED.match(line):
             row.append(line)
@@ -117,7 +140,7 @@ def _rows(text: str, period_start: date, period_end: date) -> list[ParsedRow]:
             raise ParseError.unsupported_row(line)
     else:
         raise ParseError(_("The Sparkasse Statement's EUR block has no closing balance."))
-    finish_row()
+    _finish_row(row, rows, sign, period_start, period_end)
     return rows
 
 
@@ -126,6 +149,12 @@ def _has_second_line(row: list[str]) -> bool:
 
 
 def _row(lines: list[str], sign: int, period_start: date, period_end: date) -> ParsedRow:
+    """Returns the row made of its lines, with the amount signed by its section.
+
+    A booking date outside the period is kept in the raw data, and the row is dated by the value date or the period's start instead.
+
+    :raises ParseError: when the lines are not a supported row.
+    """
     text = " / ".join(lines)
     dated = [i for i, line in enumerate(lines) if DATED.match(line)]
     first = FIRST_LINE.match(lines[0])

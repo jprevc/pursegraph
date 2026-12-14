@@ -82,6 +82,10 @@ def is_statement(text: str) -> bool:
 
 
 def parse(text: str) -> ParsedStatement:
+    """Returns the OTP banka Statement's text as a ParsedStatement.
+
+    :raises ParseError: when the IBAN, period or EUR totals are missing.
+    """
     # The layout text pads every line to the page's width.
     text = "\n".join(line.rstrip() for line in text.splitlines())
     iban, period, summary = (pattern.search(text) for pattern in (OWN_IBAN, PERIOD, SUMMARY))
@@ -111,20 +115,32 @@ def parse(text: str) -> ParsedStatement:
     )
 
 
+def _finish_row(row: list[str], rows: list[ParsedRow], opening: Decimal, period_end: date) -> None:
+    """Parses the lines read so far as one row, appends it to `rows` and empties `row`; does nothing for no lines.
+
+    :param row: the lines of the row being read
+    :param rows: the rows read so far, each carrying its running balance
+    :param opening: the balance before the first row
+    :param period_end: the Statement's last day, to date rows that print no year
+    """
+    if row:
+        balance = rows[-1].running_balance if rows else opening
+        assert balance is not None  # every OTP row has its running balance
+        rows.append(_row(row.copy(), balance, period_end))
+        row.clear()
+
+
 def _rows(text: str, opening: Decimal, period_end: date) -> list[ParsedRow]:
+    """Returns the EUR rows between the rows' heading and its end, read against the opening balance.
+
+    :raises ParseError: when there is no rows' heading or a row is unsupported.
+    """
     lines = iter(line.strip() for line in text.splitlines())
     # Consumes everything up to the rows' heading.
     if not any(line == ROWS_START for line in lines):
         raise ParseError(_("The OTP banka Statement has no rows' heading."))
     rows: list[ParsedRow] = []
     row: list[str] = []  # the lines of the row being read
-
-    def finish_row():
-        if row:
-            balance = rows[-1].running_balance if rows else opening
-            assert balance is not None  # every OTP row has its running balance
-            rows.append(_row(row.copy(), balance, period_end))
-            row.clear()
 
     for line in lines:
         if ROWS_END.match(line):
@@ -135,13 +151,13 @@ def _rows(text: str, opening: Decimal, period_end: date) -> list[ParsedRow]:
             if currency[1] != "EUR":
                 raise ParseError.unsupported_row(line)
         elif FIRST_LINE.match(line):
-            finish_row()
+            _finish_row(row, rows, opening, period_end)
             row.append(line)
         elif row:
             row.append(line)
         else:
             raise ParseError.unsupported_row(line)
-    finish_row()
+    _finish_row(row, rows, opening, period_end)
     return rows
 
 

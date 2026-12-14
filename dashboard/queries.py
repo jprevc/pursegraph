@@ -378,6 +378,11 @@ def cashflow(period: Period, filters: Filters) -> ViewData:
 
 
 def cashflow_transactions(period: Period, filters: Filters, key: str) -> QuerySet[Transaction]:
+    """Returns the Transactions behind one bar of the cashflow chart, named by `key`.
+
+    `key` is a month, optionally followed by ":in", ":out" or the others bucket. It is empty when the
+    month isn't in the Period or the side is unknown.
+    """
     month_key, _sep, side = key.partition(":")
     month = _month_in(period, month_key)
     if month is None or side not in ("", "in", "out", OTHERS):
@@ -432,6 +437,11 @@ def category_trends(period: Period, filters: Filters) -> ViewData:
 
 
 def trends_transactions(period: Period, filters: Filters, key: str) -> QuerySet[Transaction]:
+    """Returns the Transactions behind one point of the trends chart, named by `key`.
+
+    `key` is a line, optionally followed by ":" and a month to narrow the Period to. It is empty
+    when that month isn't in the Period.
+    """
     line, _sep, month_key = key.partition(":")
     if month_key:
         month = _month_in(period, month_key)

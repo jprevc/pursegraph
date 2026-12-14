@@ -140,6 +140,12 @@ def split(transaction: Transaction, parts: list[tuple[Subcategory, Decimal]]) ->
 
 
 def _check_split(transaction: Transaction, parts: list[tuple[Subcategory, Decimal]]) -> None:
+    """Checks that the Parts make a valid Split of the Transaction.
+
+    :raises SplitRefused: unless there are at least two, each in its own Subcategory, in the
+        Transaction's direction, to the cent and not zero, all spending or all income, and adding up
+        to the Transaction's amount.
+    """
     if len(parts) < 2:
         raise SplitRefused(_("A Split needs at least two Parts."))
     subcategories = [subcategory for subcategory, _amount in parts]

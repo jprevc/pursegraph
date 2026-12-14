@@ -59,6 +59,11 @@ def api_token_required(view):
 @api_token_required
 @require_GET
 def waiting(request):
+    """Returns the Subcategories and the Transactions waiting for a Suggestion, at most `limit` of them.
+
+    Each Transaction comes with examples of earlier ones a Member categorized. Answers 400 when
+    `limit` isn't a whole number from 1 to the maximum.
+    """
     limit = request.GET.get("limit", str(DEFAULT_LIMIT))
     # isdigit() alone takes "²", which int() doesn't.
     if not (limit.isascii() and limit.isdigit()) or not 1 <= int(limit) <= MAX_LIMIT:
@@ -93,6 +98,11 @@ def waiting(request):
 @api_token_required
 @require_POST
 def suggestion(request, pk):
+    """Stores the Suggestion the Categorizer sent for Transaction `pk` and returns whether it was stored and accepted.
+
+    The body is a Subcategory id (or null for none) with a confidence from 0 to 1. Answers 400 for a
+    malformed body and 404 for an unknown Transaction.
+    """
     try:
         body = json.loads(request.body)
     except ValueError:

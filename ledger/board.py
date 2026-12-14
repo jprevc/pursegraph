@@ -38,6 +38,7 @@ class Axis:
         return min(max((day - self.start).days / span * 100, 0), 100)
 
     def ticks(self) -> list[Tick]:
+        """Returns a tick for the first day of each quarter after the start, up to today, labelled by month (by year for January)."""
         ticks = []
         year, month = self.start.year, self.start.month
         while (day := date(year, month, 1)) <= self.today:

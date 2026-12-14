@@ -29,6 +29,10 @@ def strip_household_data(event: Any, hint: Any) -> Any:
 
 
 def init(dsn: str, environment: str, release: str | None, **options: Any) -> None:
+    """Starts error reporting to the DSN, sending no personal data and stripping Household data from events.
+
+    :param options: further options for the Sentry SDK.
+    """
     sentry_sdk.init(
         dsn=dsn,
         environment=environment,

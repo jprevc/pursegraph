@@ -103,6 +103,10 @@ def reset_link(request, pk):
 
 
 def _link(request, member, *, invite: bool, new=False):
+    """Returns the dialog showing the Member's set-password link and when it expires.
+
+    :param invite: whether the link invites a new Member rather than resets a password.
+    """
     return _dialog(
         request,
         "members/_link_dialog.html",

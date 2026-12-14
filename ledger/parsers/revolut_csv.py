@@ -32,6 +32,12 @@ CENT = Decimal("0.01")
 
 
 def parse(content: bytes) -> ParsedStatement:
+    """Returns the Revolut CSV Statement as a ParsedStatement, skipping rows that are not completed.
+
+    A fee becomes a row of its own. The period runs from the earliest to the latest row.
+
+    :raises ParseError: when the CSV is not a supported Revolut Statement or has no completed rows.
+    """
     try:
         lines = list(csv.reader(io.StringIO(content.decode("utf-8-sig"))))
     except (UnicodeDecodeError, csv.Error) as err:

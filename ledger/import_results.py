@@ -125,6 +125,7 @@ class Banner:
 
 
 def banner(results: list[FileResult], *, needs_account: int) -> Banner:
+    """Returns the Banner for a set of file results, counting what was imported, waits for review, needs an Account, wasn't imported or was already imported."""
     summaries = [r.summary for r in results if r.summary]
     rejections = [r.rejection for r in results if r.rejection]
     already = sum(r.already_imported for r in rejections)
