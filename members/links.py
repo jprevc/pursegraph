@@ -11,6 +11,7 @@ from django.utils.http import urlsafe_base64_encode
 
 
 def set_password_link(request, member) -> str:
+    """Returns the absolute URL where the Member sets their password."""
     path = reverse(
         "set_password",
         kwargs={

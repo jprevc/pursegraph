@@ -93,6 +93,7 @@ class Period:
 
     @classmethod
     def _read(cls, token: str) -> "Period | None":
+        """Returns the Period a URL token names, or None when it names none."""
         if m := re.fullmatch(r"(\d{4})-(0[1-9]|1[0-2])", token):
             return cls.month(int(m[1]), int(m[2]))
         if m := re.fullmatch(r"(\d{4})-Q([1-4])", token):
@@ -140,6 +141,7 @@ class Period:
 
     @property
     def token(self) -> str:
+        """Returns the URL token that names this Period, which `_read` reads back."""
         if self.unit == "month":
             return f"{self.start:%Y-%m}"
         if self.unit == "quarter":
@@ -210,6 +212,7 @@ class Period:
 
     @property
     def label(self) -> str:
+        """Returns the Period's name for display, such as its month, its quarter or its date range."""
         if self.unit == "month":
             return figures.month(self.start)
         if self.unit == "quarter":

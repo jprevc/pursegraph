@@ -735,6 +735,7 @@ def _review(request, *, selected: int | None, opened: bool, focus: str, resolved
 
 
 def _queue_summary(count: int, groups: int) -> str:
+    """Returns the sentence saying how many Transactions in how many groups still need an outcome, or that nothing is left to review."""
     if not count:
         return _("Nothing left to review.")
     in_groups = ngettext("%(count)d group", "%(count)d groups", groups) % {"count": groups}
@@ -1111,6 +1112,7 @@ def _form_error(form) -> str:
 
 @_category_step
 def add_category(request):
+    """Returns the Categories step after adding the Category named in the form, or with the form's error when it is invalid."""
     form = CategoryForm(request.POST)
     if not form.is_valid():
         return _CategoryStep(new=True, error=_form_error(form))
@@ -1139,6 +1141,7 @@ def save_category(request, pk):
 
 @_category_step
 def move_category(request, pk):
+    """Returns the Categories step after moving the Category one place in the posted direction."""
     category = get_object_or_404(Category, pk=pk)
     direction = request.POST.get("direction", "")
     category_edits.move_category(category, direction)
@@ -1181,6 +1184,7 @@ def _delete_category(request, category):
 
 @_category_step
 def add_subcategory(request, pk):
+    """Returns the Categories step after adding the Subcategory named in the form to the Category, or with the form's error when it is invalid."""
     category = get_object_or_404(Category, pk=pk)
     form = NameForm(request.POST, prefix="new")
     if not form.is_valid():
@@ -1196,6 +1200,7 @@ def add_subcategory(request, pk):
 
 @_category_step
 def move_subcategory(request, pk):
+    """Returns the Categories step after moving the Subcategory one place in the posted direction."""
     subcategory = get_object_or_404(Subcategory, pk=pk)
     direction = request.POST.get("direction", "")
     category_edits.move_subcategory(subcategory, direction)
@@ -1217,6 +1222,10 @@ def delete_subcategory(request, pk):
 
 @_category_step
 def _delete_subcategory(request, subcategory):
+    """Returns the Categories step after deleting the Subcategory, with what used it moved to its Category's catch-all.
+
+    The step carries the refusal as its error when the Subcategory can't be deleted.
+    """
     category = subcategory.category
     try:
         catch_all = category_edits.delete_subcategory(subcategory)
@@ -1261,6 +1270,11 @@ def suggestion_settings(request):
 
 
 def _suggestions_page(request, *, form=None, lowered=False, confirm=False):
+    """Returns the Suggestions page: the threshold form, the chart of how sure the queued Suggestions are, and the Categorizer figures.
+
+    :param lowered: whether the threshold was just lowered, to offer the Suggestions that now clear it.
+    :param confirm: whether to ask to confirm the change.
+    """
     threshold = _threshold_percent()
     overview = suggestions.overview()
     offered = (
@@ -1380,6 +1394,7 @@ _NEW_TOKEN = "new_api_token"
 def _api_and_webhooks_page(
     request, *, form=None, webhook_form=None, created=None, confirm=None, confirm_webhook=None
 ):
+    """Returns the page of API tokens and Webhooks, with the forms, the API token just created and any confirmation asked for."""
     response = render(
         request,
         "ledger/api_and_webhooks.html",
@@ -1612,6 +1627,10 @@ def _preview_said(p: rule_edits.Preview) -> str:
 
 
 def _rule_page_context(form, made_from) -> dict:
+    """Returns the Rule page's context: the form's draft Rule, the preview of what it would change, and the places of the other Rules it takes over from or is shadowed by.
+
+    :param made_from: the Transaction the Rule is made from, or None.
+    """
     draft, chosen = form.draft()
     p = rule_edits.preview(draft, chosen=chosen, made_from=made_from)
     places = rule_edits.places()
@@ -1648,6 +1667,7 @@ def _rule_page_context(form, made_from) -> dict:
 
 
 def _applied_said(count: int, pairing) -> str:
+    """Returns the sentences saying how many Transactions the Rule categorized, and how many Transfers its pairing converted or left in the Review queue."""
     sentences = [
         ngettext(
             "%(count)d Transaction categorized by the Rule.",

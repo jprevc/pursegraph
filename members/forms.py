@@ -16,6 +16,10 @@ class NewMemberForm(forms.ModelForm):
         fields = ["username"]
 
     def save(self, commit=True):
+        """Returns the new Member, named from the form and with no usable password until they set one.
+
+        :param commit: whether to save the Member.
+        """
         member = super().save(commit=False)
         member.first_name = self.cleaned_data["name"]
         # Unusable until the Member sets one through their invite link.

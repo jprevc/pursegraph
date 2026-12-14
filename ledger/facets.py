@@ -459,23 +459,32 @@ def _months(first: date | None) -> list[tuple[str, str]]:
     return months
 
 
+def _group(
+    choice: Choice,
+    counts: dict[str, dict[str, int]],
+    param: str,
+    label: str,
+    any_label: str,
+    options: list[Option],
+    chosen: bool,
+    notes_label: str = "",
+) -> Group:
+    """Returns one facet's group: its "any" option, counted with the other facets held, then `options`.
+
+    :param param: the facet's query parameter, such as "period"
+    :param chosen: whether the facet is set, so that "any" is not the chosen option
+    :param notes_label: what the facet's options' notes are about, if they have notes
+    """
+    any_option = Option(any_label, counts[param].get("", 0), not chosen, "", key="any")
+    carry = choice.changed(**{param: CLEARED[param]}).params
+    return Group(param, label, [any_option, *options], carry, chosen, notes_label)
+
+
 def rail(choice: Choice, counts: dict[str, dict[str, int]], total: int) -> list[Group]:
     """The facet rail: Period, Member, Account, Outcome and Decided, each option counted with the other facets held.
     `total` is how many Transactions the choice gives, the count of a chosen period the months don't name."""
     members, accounts = filter_choices()
     first = Transaction.objects.aggregate(first=Min("date"))["first"]
-
-    def group(
-        param: str,
-        label: str,
-        any_label: str,
-        options: list[Option],
-        chosen: bool,
-        notes_label: str = "",
-    ) -> Group:
-        any_option = Option(any_label, counts[param].get("", 0), not chosen, "", key="any")
-        carry = choice.changed(**{param: CLEARED[param]}).params
-        return Group(param, label, [any_option, *options], carry, chosen, notes_label)
 
     # Period: All time, then each month newest first, and a chosen period of another unit on top.
     months = _months(first)
@@ -521,17 +530,45 @@ def rail(choice: Choice, counts: dict[str, dict[str, int]], total: int) -> list[
     ]
 
     return [
-        group("period", _("Period"), _("All time"), period_options, choice.period is not None),
-        group(
+        _group(
+            choice,
+            counts,
+            "period",
+            _("Period"),
+            _("All time"),
+            period_options,
+            choice.period is not None,
+        ),
+        _group(
+            choice,
+            counts,
             "member",
             _("Member"),
             _("Everyone"),
             _options(members, choice.filters.member or "", counts["member"]),
             bool(choice.filters.member),
         ),
-        group("account", _("Account"), _("All Accounts"), account_options, bool(accounts_chosen)),
-        group("outcome", _("Outcome"), _("Any outcome"), outcome_options, bool(choice.outcome)),
-        group(
+        _group(
+            choice,
+            counts,
+            "account",
+            _("Account"),
+            _("All Accounts"),
+            account_options,
+            bool(accounts_chosen),
+        ),
+        _group(
+            choice,
+            counts,
+            "outcome",
+            _("Outcome"),
+            _("Any outcome"),
+            outcome_options,
+            bool(choice.outcome),
+        ),
+        _group(
+            choice,
+            counts,
             "source",
             _("Decided by"),
             _("Anything"),

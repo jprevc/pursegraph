@@ -45,6 +45,10 @@ IBAN = re.compile(r"^IBAN: ([A-Z]{2}\d{2}[A-Z0-9]+) • BIC: \S+$")
 
 
 def parse(text: str) -> ParsedStatement:
+    """Returns the N26 Statement's text as a ParsedStatement.
+
+    :raises ParseError: when the IBAN, period or overview balances are missing.
+    """
     iban, period, opening, money_out, money_in, closing = (
         pattern.search(text)
         for pattern in (OWN_IBAN, PERIOD, OPENING, MONEY_OUT, MONEY_IN, CLOSING)
@@ -68,6 +72,10 @@ def parse(text: str) -> ParsedStatement:
 
 
 def _rows(text: str) -> list[ParsedRow]:
+    """Returns the Transactions of the N26 Statement's pages, up to the overview.
+
+    :raises ParseError: when a row is unsupported or there is no overview page.
+    """
     rows: list[ParsedRow] = []
     row: list[str] = []  # the lines of the row being read
     lines = iter(text.splitlines())
@@ -97,6 +105,10 @@ def _rows(text: str) -> list[ParsedRow]:
 
 
 def _row(lines: list[str]) -> ParsedRow:
+    """Returns the row made of its lines, from its first line to its value date line.
+
+    :raises ParseError: when the lines are not a supported row.
+    """
     text = " / ".join(lines)
     first, value_date = FIRST_LINE.match(lines[0]), VALUE_DATE.match(lines[-1])
     details = lines[1:-1]

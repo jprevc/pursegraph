@@ -18,6 +18,7 @@ class Command(BaseCommand):
     )
 
     def add_arguments(self, parser):
+        """Adds the Statement ids to re-parse and the `--apply` option."""
         parser.add_argument(
             "statement_ids", nargs="*", type=int, help="Statements to re-parse (default: all)."
         )
@@ -28,6 +29,13 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, statement_ids, apply: bool, **options):
+        """Re-parses the Statements and prints how each differs from what was imported.
+
+        Only with `--apply` are the changed Transactions updated; a Statement that is refused or fails
+        is left as it was, and the others are still applied.
+
+        :raises CommandError: when a given Statement id doesn't exist.
+        """
         statements = Statement.objects.select_related("account").order_by(
             "account__name", "account_id", "period_start", "id"
         )

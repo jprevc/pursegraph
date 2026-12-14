@@ -59,6 +59,10 @@ IBAN_AT_END = re.compile(r", ([A-Z]{2}\d{2}[A-Z0-9]{11,30})$")
 
 
 def parse(text: str) -> ParsedStatement:
+    """Returns the Revolut EUR Statement's text as a ParsedStatement.
+
+    :raises ParseError: when it is not a EUR Statement or has no IBAN or balance summary.
+    """
     if not text.startswith("EUR Statement\n"):
         raise ParseError(_("Only Revolut's EUR Statements are supported."))
     iban, summary = OWN_IBAN.search(text), SUMMARY.search(text)
@@ -79,6 +83,22 @@ def parse(text: str) -> ParsedStatement:
     )
 
 
+def _finish_row(row: list[str], rows: list[ParsedRow], balance: Decimal) -> Decimal:
+    """Parses the lines read so far as one row, appends its Transactions to `rows` and empties `row`.
+
+    :param row: the lines of the row being read; none means nothing to finish
+    :param rows: the rows read so far
+    :param balance: the running balance before this row
+    :returns: the running balance after this row, `balance` itself for no lines
+    """
+    if row:
+        new_rows = _row(row.copy(), balance)
+        balance += sum(new_row.amount for new_row in new_rows)
+        rows.extend(new_rows)
+        row.clear()
+    return balance
+
+
 def _rows(text: str, opening: Decimal) -> tuple[tuple[date, date], list[ParsedRow]]:
     """The printed period and the rows, signed from the balance as it runs from `opening`."""
     lines = iter(text.splitlines())
@@ -90,14 +110,6 @@ def _rows(text: str, opening: Decimal) -> tuple[tuple[date, date], list[ParsedRo
     balance = opening
     row: list[str] = []  # the lines of the row being read
 
-    def finish_row():
-        nonlocal balance
-        if row:
-            new_rows = _row(row.copy(), balance)
-            balance += sum(new_row.amount for new_row in new_rows)
-            rows.extend(new_rows)
-            row.clear()
-
     for line in lines:
         if REVERTED.match(line):
             break
@@ -108,13 +120,13 @@ def _rows(text: str, opening: Decimal) -> tuple[tuple[date, date], list[ParsedRo
         elif PAGE_HEADER.match(line):
             continue
         elif DATED.match(line):
-            finish_row()
+            balance = _finish_row(row, rows, balance)
             row.append(line)
         elif row:
             row.append(line)
         else:
             raise ParseError.unsupported_row(line)
-    finish_row()
+    balance = _finish_row(row, rows, balance)
     try:
         start, end = (datetime.strptime(day, "%B %d, %Y").date() for day in period.groups())
     except ValueError as err:

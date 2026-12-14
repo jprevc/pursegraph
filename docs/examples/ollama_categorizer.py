@@ -54,6 +54,10 @@ class CallFailed(Exception):
 
 
 def _call(url: str, body: dict | None, headers: dict[str, str], timeout: float) -> dict:
+    """Returns the JSON object the server at `url` answers, posting `body` when it isn't None.
+
+    :raises CallFailed: when the call fails, times out or the answer isn't JSON.
+    """
     request = urllib.request.Request(
         url,
         None if body is None else json.dumps(body).encode(),
@@ -217,6 +221,7 @@ class Runner:
         self._asked.set()
 
     def _loop(self) -> None:
+        """Runs the work each time a run is asked for, forever, logging a failed run instead of stopping."""
         while True:
             self._asked.wait()
             # Cleared before the work starts, so asking during it counts.

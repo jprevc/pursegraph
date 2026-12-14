@@ -117,6 +117,7 @@ class ImportRejected(Exception):
         already_imported: bool = False,
         existing: Statement | None = None,
     ):
+        """Sets the message and the evidence the Member is shown: the cause as `heading`, what to do as `next_step`, and what was found."""
         super().__init__(message)
         self.heading = heading
         self.next_step = next_step
@@ -173,6 +174,11 @@ class FileResult:
 
 
 def check_statement(*, content: bytes, filename: str) -> CheckedStatement:
+    """Returns the uploaded Statement once it has been read and its balances and totals checked.
+
+    :raises ImportRejected: when it was already imported, isn't a PDF or CSV, can't be read, or
+        doesn't add up.
+    """
     sha256 = hashlib.sha256(content).hexdigest()
     existing = Statement.objects.filter(sha256=sha256).select_related("account").first()
     if existing:
@@ -298,6 +304,7 @@ def _missing_payment(diagnosis: Diagnosis) -> str:
 
 
 def _rows_dont_add_up(diagnosis: Diagnosis) -> str:
+    """Returns the message saying the Statement's rows don't add up to the change between its opening and closing balance."""
     return _(
         "It opens with %(opening)s and closes with %(closing)s, so its rows should add up to %(expected)s. "
         "The rows Pursegraph read add up to %(rows)s."
@@ -312,6 +319,15 @@ def _rows_dont_add_up(diagnosis: Diagnosis) -> str:
 def commit_statement(
     checked: CheckedStatement, *, member, account: Account | NewAccount
 ) -> ImportSummary:
+    """Imports the checked Statement into the Account and returns a summary of what it did.
+
+    Duplicates are skipped, the new Transactions go through the automatic steps and the Webhook
+    fires if any wait. Nothing is stored when it is rejected.
+
+    :param account: the Account to import into, or a new one to create.
+    :raises ImportRejected: when the Statement doesn't belong to that Account or doesn't follow on
+        from its Coverage, or when it was imported meanwhile.
+    """
     parsed = checked.parsed
     if checked.account and account != checked.account:
         raise ImportRejected(
@@ -440,6 +456,10 @@ def run_automatic_steps(new: TransactionQuerySet) -> AutomaticSteps:
 
 
 def _check_bank(account: Account, parsed: ParsedStatement) -> None:
+    """Checks that the Statement can go into the Account.
+
+    :raises ImportRejected: when the Account takes no Statements or is with another bank.
+    """
     if not account.receives_statements:
         raise ImportRejected(
             _(
@@ -522,6 +542,10 @@ def _total(transactions) -> Decimal:
 
 
 def _require_balance(account: Account, day: date, balance: Decimal, expected: Decimal):
+    """Checks that the balance on `day` is the expected one.
+
+    :raises ImportRejected: when it differs.
+    """
     if balance != expected:
         said = _("Going into %(date)s it has %(balance)s, but %(account)s had %(expected)s.") % {
             "date": figures.day(day),
@@ -594,6 +618,16 @@ def _match_coverage(
     return duplicates, to_insert
 
 
+def _match_key(
+    transaction_or_row: Transaction | ParsedRow, with_balance: bool
+) -> tuple[Decimal, Decimal | None]:
+    """Returns what makes two entries of one day the same: the amount, plus the running balance if `with_balance`."""
+    return (
+        transaction_or_row.amount,
+        transaction_or_row.running_balance if with_balance else None,
+    )
+
+
 def _match_day(
     existing: list[Transaction], new: list[ParsedRow]
 ) -> tuple[list[Transaction], list[Transaction], list[ParsedRow]]:
@@ -606,17 +640,14 @@ def _match_day(
         transaction_or_row.running_balance is not None for transaction_or_row in both
     )
 
-    def key(transaction_or_row: Transaction | ParsedRow):
-        return (
-            transaction_or_row.amount,
-            transaction_or_row.running_balance if with_balance else None,
-        )
-
     unmatched = list(existing)
     matched: list[Transaction] = []
     unexpected: list[ParsedRow] = []
     for row in new:
-        match = next((t for t in unmatched if key(t) == key(row)), None)
+        match = next(
+            (t for t in unmatched if _match_key(t, with_balance) == _match_key(row, with_balance)),
+            None,
+        )
         if match is None:
             unexpected.append(row)
         else:

@@ -116,6 +116,10 @@ def _sides(new: TransactionQuerySet) -> list[Transaction]:
 
 
 def _candidates(side: Transaction) -> TransactionQuerySet:
+    """Returns the Transactions that could be the other side of the Transfer's Transaction.
+
+    These are the unpaired ones within reach of it. When it names a Household IBAN, only that Account's Transactions count.
+    """
     candidates = (
         Transaction.objects.filter(_within_reach_of(side), counterpart__isnull=True)
         .filter(_counterpart_outcome())

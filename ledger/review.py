@@ -78,6 +78,7 @@ class Group:
 
 
 def _queryset():
+    """Returns every Transaction in date order, with what the Review queue shows of it already loaded."""
     return (
         Transaction.objects.select_related(
             "account", "subcategory__category", "suggested_subcategory__category"

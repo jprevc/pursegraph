@@ -149,6 +149,7 @@ class Overview:
 
 
 def overview() -> Overview:
+    """Returns the figures of the Suggestions page: the queued Suggestions by how sure they are, how many wait for one, and when a Categorizer last made one."""
     queued = Transaction.objects.unresolved()
     sureness = list(
         queued.filter(suggested_subcategory__isnull=False, confidence__isnull=False).values_list(
@@ -293,6 +294,7 @@ def _subcategories() -> list[Subcategory]:
 
 
 def _query(candidate: Transaction) -> Query:
+    """Returns the question about the Transaction that a Categorizer is asked, with examples of how similar ones were categorized."""
     return Query(
         direction=_direction(candidate),
         amount=abs(candidate.amount),

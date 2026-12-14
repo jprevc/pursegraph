@@ -11,6 +11,7 @@ register = template.Library()
 
 @register.filter
 def matched(description: str, contains: str) -> str:
+    """Returns the description with the part a Rule's text matches wrapped in `<mark>`, or unchanged when nothing matches."""
     span = matched_span(description, contains or "")
     if span is None:
         return description

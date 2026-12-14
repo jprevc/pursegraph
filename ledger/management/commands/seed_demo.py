@@ -158,6 +158,22 @@ SPLITS = [
 ]  # fmt: skip
 
 
+def _subcategory(category: str, name: str) -> Subcategory:
+    """Returns the Subcategory `name` of the Category named `category`."""
+    return Subcategory.objects.get(category__name=category, name=name)
+
+
+def _suggestion(suggested: tuple[str, str, float] | None) -> dict:
+    """Returns the fields of a Categorizer's suggestion for a Transaction: none for no suggestion.
+
+    :param suggested: the suggested (Category, Subcategory, confidence), if any
+    """
+    if not suggested:
+        return {}
+    category, name, confidence = suggested
+    return {"suggested_subcategory": _subcategory(category, name), "confidence": confidence}
+
+
 class Command(BaseCommand):
     help = (
         "Fill an empty database with a synthetic demo Household (Ana, admin, and Luka; password "
@@ -167,6 +183,12 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
+        """Fills the empty database with a demo Household: its Members, Accounts, Statements, Rules, Splits and recent Transactions.
+
+        The same day gives the same data.
+
+        :raises CommandError: when there already are Members or Transactions.
+        """
         User = get_user_model()
         if User.objects.exists() or Transaction.objects.exists():
             raise CommandError("seed_demo only fills an empty database.")
@@ -207,6 +229,7 @@ class Command(BaseCommand):
         statements: list[Statement] = []
 
         def statement(account, start, end):
+            """Adds a Statement of the Account for those days, to give it Coverage."""
             statements.append(
                 Statement.objects.create(
                     account=account,
@@ -243,10 +266,7 @@ class Command(BaseCommand):
             booked.statements.set(listed_on)
             return booked
 
-        def subcategory(category, name):
-            return Subcategory.objects.get(category__name=category, name=name)
-
-        salary = subcategory("Income", "Salary")
+        salary = _subcategory("Income", "Salary")
 
         def spend(account, day, low, high, description, counterparty, outcome):
             """A payment out, categorized by hand or by a Categorizer; the Rules take theirs at the end."""
@@ -288,15 +308,9 @@ class Command(BaseCommand):
             side(payer, payee, day, -amount, counterparty)
             side(payee, payer, day, amount, counterparty)
 
-        def suggestion(suggested):
-            if not suggested:
-                return {}
-            category, name, confidence = suggested
-            return {"suggested_subcategory": subcategory(category, name), "confidence": confidence}
-
-        merchants = [subcategory(*outcome) for outcome, *_ in MERCHANTS]
+        merchants = [_subcategory(*outcome) for outcome, *_ in MERCHANTS]
         weights = [weight for _, weight, *_ in MERCHANTS]
-        fixed = [subcategory(*outcome) for *_, outcome in FIXED]
+        fixed = [_subcategory(*outcome) for *_, outcome in FIXED]
         waiting = count()
 
         for back in range(MONTHS, -1, -1):
@@ -349,14 +363,14 @@ class Command(BaseCommand):
                     merchants[i],
                 )
             if back in REFUNDS:
-                day, description, counterparty, amount, outcome = REFUNDS[back]
+                day, description, counterparty, amount, refunded_as = REFUNDS[back]
                 book(
                     sparkasse,
                     on(day),
                     Decimal(amount),
                     description,
                     counterparty_name=counterparty,
-                    subcategory=subcategory(*outcome),
+                    subcategory=_subcategory(*refunded_as),
                     source=Source.MANUAL,
                 )
             # Awaiting review: merchants that come back, so that the Review queue has groups.
@@ -367,7 +381,7 @@ class Command(BaseCommand):
                     on(rng.randint(1, last_day)),
                     -Decimal(rng.randint(500, 9000)) / 100,
                     description,
-                    **suggestion(suggested),
+                    **_suggestion(suggested),
                 )
             if back == MONTHS:
                 # What Bolt.eu got last time, unlike its suggestion now.
@@ -377,7 +391,7 @@ class Command(BaseCommand):
                     Decimal("-12.40"),
                     "Bolt.eu",
                     counterparty_name="Bolt Operations OÜ",
-                    subcategory=subcategory("Transport", "Other"),
+                    subcategory=_subcategory("Transport", "Other"),
                     source=Source.MANUAL,
                 )
 
@@ -393,7 +407,7 @@ class Command(BaseCommand):
         # a Member would have chosen the same; what came before keeps the outcome a Member or a Categorizer gave it.
         made = month_start(MONTHS - 1)
         rules = [
-            Rule(description_contains=contains, subcategory=subcategory(*outcome))
+            Rule(description_contains=contains, subcategory=_subcategory(*outcome))
             for contains, outcome in RULES
         ]
         rules.append(Rule(direction=Rule.Direction.IN, account=n26, subcategory=salary))
@@ -416,7 +430,7 @@ class Command(BaseCommand):
             outcomes.split(
                 receipt,
                 [
-                    (subcategory(category, name), Decimal(amount))
+                    (_subcategory(category, name), Decimal(amount))
                     for category, name, amount in parts
                 ],
             )

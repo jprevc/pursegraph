@@ -23,6 +23,7 @@ class AdminCommand(BaseCommand):
         )
 
     def handle(self, *args, username, noinput, **options):
+        """Makes the Member an active admin with a password read from the prompt or the environment, then resets their sessions."""
         Member = get_user_model()
         with transaction.atomic():
             member = self.get_member(Member, username)
@@ -40,6 +41,10 @@ class AdminCommand(BaseCommand):
         raise NotImplementedError
 
     def read_password(self, member, noinput):
+        """Returns the password for the Member, from the environment with `--noinput`, else asked for twice.
+
+        :raises CommandError: when it is missing, mistyped or fails password validation.
+        """
         if noinput:
             password = os.environ.get(PASSWORD_ENV)
             if not password:

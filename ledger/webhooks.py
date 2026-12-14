@@ -95,6 +95,7 @@ def fire_if_waiting() -> None:
 
 
 def _send_to_all() -> None:
+    """Calls every Webhook in its own thread with the number of Transactions waiting for a Suggestion; does nothing when none wait."""
     waiting = suggestions.waiting_count()
     if not waiting:
         return
@@ -109,6 +110,7 @@ def _send_to_all() -> None:
 
 
 def _deliver_in_background(webhook: Webhook, waiting: int) -> None:
+    """Calls the Webhook, logging a failure instead of raising it, and closes the thread's database connection."""
     try:
         deliver(webhook, waiting)
     except Exception:

@@ -55,6 +55,10 @@ class StatementFileForm(forms.Form):
     filename = forms.CharField(widget=forms.HiddenInput, required=False)
 
     def clean(self):
+        """Returns the cleaned data with `files`, a list of (name, content) pairs, from the upload or the posted content.
+
+        The posted content is a base64 Statement file kept from an earlier step.
+        """
         super().clean()
         data = self.cleaned_data
         if uploads := data.get("file"):
@@ -90,6 +94,7 @@ class AccountForm(forms.Form):
     )
 
     def __init__(self, *args, statement: CheckedStatement, **kwargs):
+        """Offers the Accounts of the Statement's bank and a new one, and preselects the likeliest Account."""
         super().__init__(*args, **kwargs)
         bank = Bank(statement.parsed.bank)
         # Offered with their owners.
@@ -151,6 +156,7 @@ class AccountAdminForm(forms.ModelForm):
         error_messages = {"owners": {"required": _("Choose at least one Member.")}}
 
     def __init__(self, *args, **kwargs):
+        """Offers active Members as owners, plus the Account's current owners, and fills in the Account's IBANs."""
         super().__init__(*args, **kwargs)
         # A deactivated Member stays on offer only for the Accounts they already own.
         owners = (
@@ -174,6 +180,10 @@ class AccountAdminForm(forms.ModelForm):
         return bank
 
     def clean_ibans(self) -> list[str]:
+        """Returns the IBANs entered, one per line, tidied and without repeats.
+
+        :raises forms.ValidationError: for an invalid IBAN or one already on another Account.
+        """
         lines = map(tidy_iban, self.cleaned_data["ibans"].splitlines())
         ibans = list(dict.fromkeys(iban for iban in lines if iban))
         errors = [
@@ -194,6 +204,7 @@ class AccountAdminForm(forms.ModelForm):
         return ibans
 
     def clean(self):
+        """Returns the cleaned data, refusing an Account with bank Other that has no IBAN."""
         super().clean()
         data = self.cleaned_data
         if data.get("bank") == Bank.OTHER and not data.get("ibans", True):
@@ -232,6 +243,7 @@ class OutcomeForm(forms.Form):
     outcome = forms.ChoiceField(label=_("Outcome"))
 
     def __init__(self, *args, transaction: Transaction, **kwargs):
+        """Offers the Subcategories, Transfer and the Transaction's pairing candidates as outcomes."""
         super().__init__(*args, **kwargs)
         self.transaction = transaction
         self.candidates = {f"{PAIR_WITH}{c.pk}": c for c in transaction.pairing_candidates()}
@@ -322,6 +334,10 @@ class WebhookForm(forms.Form):
     url = forms.CharField(label=_("URL"), max_length=2000)
 
     def clean_url(self):
+        """Returns the URL without surrounding whitespace.
+
+        :raises forms.ValidationError: unless it is a printable http or https URL with a host.
+        """
         url = self.cleaned_data["url"].strip()
         try:
             parts = urlsplit(url)
@@ -349,6 +365,7 @@ class RuleForm(forms.ModelForm):
         labels = {"direction": _("Direction")}
 
     def __init__(self, *args, **kwargs):
+        """Offers the direction, Account and outcome choices, and preselects the outcome of an existing Rule."""
         super().__init__(*args, **kwargs)
         cast(forms.ChoiceField, self.fields["direction"]).choices = [
             ("", _("In or out")),
@@ -424,6 +441,7 @@ class RuleForm(forms.ModelForm):
         return tidy_iban(self.cleaned_data["counterparty_iban"])
 
     def clean(self):
+        """Returns the cleaned data, refusing a Rule with no condition."""
         super().clean()
         data = self.cleaned_data
         if not any(
@@ -434,6 +452,7 @@ class RuleForm(forms.ModelForm):
         return data
 
     def save(self, commit=True) -> Rule:
+        """Returns the Rule with its Subcategory set from the outcome (None for a Transfer), new Rules going to the top."""
         rule = super().save(commit=False)
         value = self.cleaned_data["outcome"]
         rule.subcategory = None if value == TRANSFER else Subcategory.objects.get(pk=value)
