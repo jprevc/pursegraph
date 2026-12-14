@@ -10,7 +10,7 @@
 # for a state no page shows on load (an open panel, a scrolled-to section). It shoots into DIR with
 # `shoot(page, DIR, name)` from require('browser'), so its shots get a cmp/ image and can be published.
 #
-# Ports 8000+N (after) and 9000+N (before). Servers, the BASE worktree and the demo databases are
+# Default ports 8000+N (after) and 9000+N (before); each side probes upward to a free port. Servers, the BASE worktree and the demo databases are
 # all gone when it exits. Then scripts/publish-shots N OUT_DIR for the PR.
 set -euo pipefail
 n="$1" out="$2"; shift 2
@@ -23,7 +23,19 @@ while (($#)); do
 done
 here="$(cd "$(dirname "$0")" && pwd)"
 base="${BASE:-origin/main}"
-after_port=$((8000 + n)) before_port=$((9000 + n))
+
+# Prints the first port at or above $1 that nothing listens on; fails after 100 ports.
+first_free_port() {
+    local port=$1 limit=$(($1 + 100))
+    while (exec 3<>/dev/tcp/127.0.0.1/"$port") 2>/dev/null; do
+        port=$((port + 1))
+        if ((port >= limit)); then
+            echo "compare: no free port from $1 to $((limit - 1))" >&2
+            return 1
+        fi
+    done
+    echo "$port"
+}
 
 git -C "$here" fetch -q origin
 before_tree="$(mktemp -d)/before"
@@ -37,15 +49,27 @@ cleanup() {
 }
 trap cleanup EXIT
 
-"$here/demo-server" "$after_port" >"$out.after.log" 2>&1 & pids+=($!)
-"$before_tree/scripts/demo-server" "$before_port" >"$out.before.log" 2>&1 & pids+=($!)
+# Each port is probed after the previous server started, so the two sides never share one.
+after_port="$(first_free_port $((8000 + n)))"
+"$here/demo-server" "$after_port" >"$out.after.log" 2>&1 & after_pid=$!; pids+=("$after_pid")
+sleep 1
+before_port="$(first_free_port $((9000 + n)))"
+"$before_tree/scripts/demo-server" "$before_port" >"$out.before.log" 2>&1 & before_pid=$!; pids+=("$before_pid")
 
-for port in "$after_port" "$before_port"; do
+for side in after before; do
+    port_var="${side}_port" pid_var="${side}_pid"
+    port="${!port_var}" pid="${!pid_var}"
     for _ in $(seq 120); do
+        kill -0 "$pid" 2>/dev/null || break
         curl -sf -o /dev/null "http://127.0.0.1:$port/login/" && continue 2
         sleep 0.5
     done
-    echo "compare: the demo-server on :$port didn't come up; see $out.*.log" >&2
+    if kill -0 "$pid" 2>/dev/null; then
+        echo "compare: the $side demo-server on :$port didn't come up; see $out.$side.log" >&2
+    else
+        echo "compare: the $side demo-server exited; end of $out.$side.log:" >&2
+        tail -n 20 "$out.$side.log" >&2
+    fi
     exit 1
 done
 
