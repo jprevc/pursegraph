@@ -141,7 +141,7 @@ class Choice:
         of_account, _labels = buckets()
         return cls(
             period=Period.named_in(params),
-            filters=Filters.from_query(params, of_account),
+            filters=Filters.from_query(params, of_account=of_account),
             outcome=_outcome(params.get("outcome", "")),
             source=source if source in SOURCES else "",
             direction=direction if direction in (OUT, IN) else "",
@@ -211,7 +211,7 @@ class Choice:
             "source": Q(source=self.source) if self.source else Q(),
         }
 
-    def condition(self, without: str = "") -> Q:
+    def condition(self, *, without: str = "") -> Q:
         """The chosen Transactions; `without` one facet, to count its options with the others held."""
         q = Q()
         for name, condition in self._facets.items():
@@ -261,7 +261,7 @@ def rows(choice: Choice) -> QuerySet[Transaction]:
     Subcategory (`TransactionQuerySet.with_counted`)."""
     return (
         Transaction.objects.filter(choice.condition())
-        .with_counted(_subcategories(choice.outcome))
+        .with_counted(subcategories=_subcategories(choice.outcome))
         .order_by(*SORTS[choice.sort or NEWEST][1])
     )
 
@@ -467,6 +467,7 @@ def _group(
     any_label: str,
     options: list[Option],
     chosen: bool,
+    *,
     notes_label: str = "",
 ) -> Group:
     """Returns one facet's group: its "any" option, counted with the other facets held, then `options`.
@@ -574,7 +575,7 @@ def rail(choice: Choice, counts: dict[str, dict[str, int]], total: int) -> list[
             _("Anything"),
             source_options,
             bool(choice.source),
-            _("About how each was decided"),
+            notes_label=_("About how each was decided"),
         ),
     ]
 
@@ -620,7 +621,7 @@ def totals(choice: Choice) -> tuple[int, Decimal, Decimal]:
     moved = Q(is_transfer=False)
     result = (
         Transaction.objects.filter(choice.condition())
-        .with_counted(_subcategories(choice.outcome))
+        .with_counted(subcategories=_subcategories(choice.outcome))
         .aggregate(
             count=Count("id"),
             out=Sum("counted", filter=moved & Q(amount__lt=0), default=Decimal(0)),

@@ -14,7 +14,7 @@ class ParseError(Exception):
     parser that gave up, set by `parse()`.
     """
 
-    def __init__(self, message: str, kind: str = "") -> None:
+    def __init__(self, message: str, *, kind: str = "") -> None:
         super().__init__(message)
         self.kind = kind or message
         self.parser = ""

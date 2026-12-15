@@ -35,7 +35,7 @@ def coverage(statements: Iterable) -> list[DateRange]:
     return ranges
 
 
-def gaps(ranges: list[DateRange], until: date | None = None) -> list[DateRange]:
+def gaps(ranges: list[DateRange], *, until: date | None = None) -> list[DateRange]:
     """The missing days between the date ranges of a Coverage and, `until` a day (today, for a Gap), those since
     its last one."""
     missing = [

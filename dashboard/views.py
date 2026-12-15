@@ -42,7 +42,7 @@ class View:
 
     def named_period(self, params) -> Period:
         """The Period a request's query names, or the default one: what the view carries to the others."""
-        return Period.from_query(params, self.default_period)
+        return Period.from_query(params, default=self.default_period)
 
     def period_in(self, params) -> Period:
         """The Period the view shows for a request's query: the one it names, with a unit the view doesn't offer

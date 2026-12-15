@@ -17,7 +17,7 @@ def _decimal(value) -> Decimal:
     return value if isinstance(value, Decimal) else Decimal(str(value))
 
 
-def _euros(value, places: int, sign: bool = False) -> str:
+def _euros(value, places: int, *, sign: bool = False) -> str:
     """sl-SI EUR as `Intl.NumberFormat('sl-SI', {style: 'currency', currency: 'EUR', useGrouping: 'always'})` writes
     it: "1.234,56 €", rounding halves away from zero and never showing a sign on zero."""
     if value is None or value == "":
@@ -68,7 +68,7 @@ def day(value: date) -> str:
     return formats.date_format(value, "DATE_FORMAT")
 
 
-def date_range(start: date, end: date, year: bool = True) -> str:
+def date_range(start: date, end: date, *, year: bool = True) -> str:
     """From `start` to `end`, dropping what repeats: "1–30 Sep 2026", "28 Sep – 3 Oct 2026",
     "29 Dec 2025 – 4 Jan 2026". The dash is spaced once either side holds a space. Without `year`, a range within
     one year drops it too, where the year is plain from around it: "1–31 Jul"."""
@@ -89,6 +89,6 @@ def month(value: date) -> str:
     return formats.date_format(value, "YEAR_MONTH_FORMAT")
 
 
-def month_short(value: date, year: bool = True) -> str:
+def month_short(value: date, *, year: bool = True) -> str:
     """A short month, for chart axes and table columns only: "Sep 2026", or "Sep" in a table column."""
     return formats.date_format(value, "M Y" if year else "M")

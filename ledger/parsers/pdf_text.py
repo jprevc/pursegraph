@@ -11,7 +11,7 @@ from pdfplumber.utils.exceptions import PdfminerException
 from .types import ParseError
 
 
-def extract_text(content: bytes, layout: bool = False) -> str:
+def extract_text(content: bytes, *, layout: bool = False) -> str:
     try:
         with pdfplumber.open(io.BytesIO(content)) as pdf:
             return "\n".join(page.extract_text(layout=layout) or "" for page in pdf.pages)

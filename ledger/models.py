@@ -166,7 +166,7 @@ class TransactionQuerySet(models.QuerySet):
         """The Review queue: the unresolved ones, and the Transfer sides with several possible counterparts."""
         return self.unresolved() | self.filter(ambiguous_pairing=True)
 
-    def with_counted(self, subcategories: models.Q | None = None) -> "TransactionQuerySet":
+    def with_counted(self, *, subcategories: models.Q | None = None) -> "TransactionQuerySet":
         """Each with `counted`, the money it counts in `subcategories` (see `counts_in`), and its Parts, each with
         `counted`, whether it is one of those. An unsplit Transaction counts its whole amount; without
         `subcategories`, a Split counts every Part."""

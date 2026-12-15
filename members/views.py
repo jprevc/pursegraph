@@ -201,11 +201,12 @@ def rename(request, pk):
     member.first_name, member.last_name = form.cleaned_data["name"], ""
     member.save(update_fields=["first_name", "last_name"])
     return _dialog_done(
-        request, _("%(before)s is now %(after)s.") % {"before": before, "after": member.shown_name}
+        request,
+        said=_("%(before)s is now %(after)s.") % {"before": before, "after": member.shown_name},
     )
 
 
-def _dialog_done(request, said: str | None = None):
+def _dialog_done(request, *, said: str | None = None):
     """After a dialog's step on a Member: with HTMX the dialog slot emptied, which closes it, and the role cards
     swapped out of band; else the page by redirect. `said` is announced, or shown on the page."""
     if not wants_the_fragment_alone(request):
