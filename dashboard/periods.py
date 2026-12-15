@@ -82,7 +82,7 @@ class Period:
         return cls.last12(now.year, now.month - 1)
 
     @classmethod
-    def parse(cls, token: str, default: "Callable[[], Period] | None" = None) -> "Period":
+    def parse(cls, token: str, *, default: "Callable[[], Period] | None" = None) -> "Period":
         """The Period a `period` token names; the default (the last complete month, unless given) for anything
         else."""
         try:
@@ -109,10 +109,10 @@ class Period:
 
     @classmethod
     def custom(
-        cls, start: str, end: str, default: "Callable[[], Period] | None" = None
+        cls, start: str, end: str, *, default: "Callable[[], Period] | None" = None
     ) -> "Period":
         """A Custom range from two ISO dates, in either order; the default if either can't be read."""
-        return cls.parse(f"{start}..{end}", default)
+        return cls.parse(f"{start}..{end}", default=default)
 
     @property
     def in_bounds(self) -> bool:
@@ -120,11 +120,11 @@ class Period:
         return self.start.year in YEARS and self.end.year in YEARS
 
     @classmethod
-    def from_query(cls, params, default: "Callable[[], Period] | None" = None) -> "Period":
+    def from_query(cls, params, *, default: "Callable[[], Period] | None" = None) -> "Period":
         """The Period in a request's query: `period`, or a Custom range's `from` and `to`."""
         if params.get("from") and params.get("to"):
-            return cls.custom(params["from"], params["to"], default)
-        return cls.parse(params.get("period", ""), default)
+            return cls.custom(params["from"], params["to"], default=default)
+        return cls.parse(params.get("period", ""), default=default)
 
     @classmethod
     def named_in(cls, params) -> "Period | None":

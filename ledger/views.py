@@ -1565,9 +1565,9 @@ def new_rule(request):
     """A new Rule; `?transaction=<pk>` pre-fills it from a corrected Transaction ("Make a Rule")."""
     made_from = _made_from(request)
     if request.method == "POST":
-        return _rule_page(request, RuleForm(request.POST), made_from)
+        return _rule_page(request, RuleForm(request.POST), made_from=made_from)
     form = RuleForm.from_transaction(made_from) if made_from else RuleForm()
-    return _rule_page(request, form, made_from)
+    return _rule_page(request, form, made_from=made_from)
 
 
 def edit_rule(request, pk):
@@ -1583,7 +1583,7 @@ def _made_from(request) -> Transaction | None:
     return get_object_or_404(Transaction, pk=pk) if pk else None
 
 
-def _rule_page(request, form, made_from=None):
+def _rule_page(request, form, *, made_from=None):
     """The Rule page (New Rule, Edit Rule, Make a Rule) with its live preview. A valid post saves the Rule, and with
     `apply` applies it to the existing Transactions too, then opens it on the Rules page with a line saying what
     changed. `preview` asks only for the preview, without JS."""

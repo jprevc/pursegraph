@@ -134,7 +134,7 @@ class LastTime:
         return str(SOURCE_CAPTIONS[Source(self.source)]) if self.source else ""
 
 
-def last_time(description: str, exclude: Sequence[int] = ()) -> LastTime | None:
+def last_time(description: str, *, exclude: Sequence[int] = ()) -> LastTime | None:
     """What the exact `description` got last time, leaving out the Transactions `exclude` (the ones being decided);
     None for a description never decided."""
     decided = (

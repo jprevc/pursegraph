@@ -47,7 +47,7 @@ class Filters:
     accounts: frozenset[int] = frozenset()
 
     @classmethod
-    def from_query(cls, params, of_account: dict[int, str] | None = None) -> "Filters":
+    def from_query(cls, params, *, of_account: dict[int, str] | None = None) -> "Filters":
         """The filters in a request's query, `member` and any number of `account`; unknown ones are ignored.
         `of_account` is each Account's bucket, when the caller has already looked it up."""
         if of_account is None:
@@ -184,13 +184,13 @@ def _counted_by(transactions: QuerySet[Transaction], *by: str) -> dict[tuple, De
 
 
 def _marked(
-    transactions: TransactionQuerySet, subcategories: Q | None = None
+    transactions: TransactionQuerySet, *, subcategories: Q | None = None
 ) -> QuerySet[Transaction]:
     """A drill-down's Transactions: those of `transactions` with money counted in `subcategories` (see
     `ledger.models.counts_in`), or all of them, each with what it counts there."""
     if subcategories is not None:
         transactions = transactions.filter(counts_in(subcategories))
-    return transactions.with_counted(subcategories)
+    return transactions.with_counted(subcategories=subcategories)
 
 
 def _transactions(period: Period, filters: Filters) -> TransactionQuerySet:
@@ -319,7 +319,7 @@ def spending_transactions(period: Period, filters: Filters, key: str) -> QuerySe
     if key == AWAITING_REVIEW:
         return _marked(spending.filter(UNRESOLVED))
     if key.isdigit():
-        return _marked(spending, Q(subcategory__category=int(key)))
+        return _marked(spending, subcategories=Q(subcategory__category=int(key)))
     return _marked(spending.none())
 
 
@@ -656,7 +656,7 @@ def money_flow_transactions(period: Period, filters: Filters, key: str) -> Query
     if source == AWAITING_REVIEW:
         return _marked(income.filter(UNRESOLVED))
     if source.isdigit():
-        return _marked(income, Q(subcategory=int(source)))
+        return _marked(income, subcategories=Q(subcategory=int(source)))
     return _marked(income.none())
 
 
