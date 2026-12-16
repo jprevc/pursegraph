@@ -330,6 +330,8 @@ def _direction(t: Transaction) -> str:
 
 
 def detail(t: Transaction) -> str:
+    """Returns what a Categorizer is told about `t` beyond its description: the counterparty, when it differs
+    from the description, and the bank row's extra fields, joined with "; ". Empty when there is nothing more."""
     raw = t.raw if isinstance(t.raw, dict) else {}
     parts = [str(raw[key]).strip() for key in DETAIL_KEYS if raw.get(key)]
     if t.counterparty_name and t.counterparty_name != t.description:
