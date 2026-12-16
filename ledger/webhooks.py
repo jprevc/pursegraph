@@ -47,6 +47,7 @@ _opener = build_opener(_NoRedirects)
 
 
 def add(name: str, url: str) -> Webhook:
+    """Creates and returns a Webhook with the name and URL."""
     return Webhook.objects.create(name=name, url=url)
 
 

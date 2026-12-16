@@ -1,3 +1,5 @@
+"""The seed_demo command: fills an empty database with synthetic demo data."""
+
 import random
 from datetime import date, timedelta
 from decimal import Decimal
@@ -175,6 +177,8 @@ def _suggestion(suggested: tuple[str, str, float] | None) -> dict:
 
 
 class Command(BaseCommand):
+    """Fills an empty database with a demo Household and its Transactions."""
+
     help = (
         "Fill an empty database with a synthetic demo Household (Ana, admin, and Luka; password "
         f'"{PASSWORD}") and the last {MONTHS} months of Transactions, for screenshots and manual '

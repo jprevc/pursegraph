@@ -1,3 +1,5 @@
+"""Types the Statement parsers share: errors and the parsed Statement."""
+
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -21,6 +23,7 @@ class ParseError(Exception):
 
     @classmethod
     def unsupported_row(cls, text: str) -> "ParseError":
+        """Returns the ParseError for a row the parser does not support, quoting the row."""
         return cls(_("unsupported row: %(row)s") % {"row": text}, kind="unsupported row")
 
 
@@ -64,6 +67,8 @@ class Totals:
 
 @dataclass(frozen=True)
 class ParsedStatement:
+    """What a parser reads from one Statement file: bank, IBAN, period, balances and rows."""
+
     bank: str
     iban: str | None
     period_start: date

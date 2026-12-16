@@ -1,3 +1,5 @@
+"""Template context for the dashboard's period and filter controls."""
+
 from django.http import QueryDict
 
 from . import views

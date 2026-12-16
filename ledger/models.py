@@ -1,3 +1,5 @@
+"""Models of the ledger: Accounts, Statements, Transactions, Categories, Rules, settings and webhooks."""
+
 from urllib.parse import urlsplit
 
 from django.conf import settings
@@ -12,6 +14,8 @@ from .coverage import DateRange, coverage
 
 
 class Bank(models.TextChoices):
+    """The banks whose Statements can be imported, plus Other."""
+
     SPARKASSE_SI = "sparkasse_si", _("Sparkasse SI")
     N26 = "n26", _("N26")
     REVOLUT = "revolut", _("Revolut")
@@ -21,6 +25,8 @@ class Bank(models.TextChoices):
 
 
 class Account(models.Model):
+    """A bank account of the Household: its name, bank and owners."""
+
     name = models.CharField(_("name"), max_length=100)
     bank = models.CharField(_("bank"), max_length=20, choices=Bank.choices)
     # Several owners make a joint Account.
@@ -38,6 +44,7 @@ class Account(models.Model):
 
     @property
     def receives_statements(self) -> bool:
+        """Whether Statements can be imported for this Account, which is every bank but Other."""
         return self.bank != Bank.OTHER
 
     def coverage(self) -> list[DateRange]:
@@ -66,6 +73,8 @@ def _statement_file_path(statement, filename):
 
 
 class Statement(models.Model):
+    """One imported bank Statement: its file, period, balances and who imported it."""
+
     class Format(models.TextChoices):
         PDF = "pdf", "PDF"
         CSV = "csv", "CSV"
@@ -99,6 +108,7 @@ class Statement(models.Model):
         return f"{self.account} {self.period_start}–{self.period_end}"
 
     def can_be_deleted_by(self, member) -> bool:
+        """Whether the Member may delete this Statement: an admin, or whoever imported it."""
         return member.is_admin or member.pk == self.imported_by_id
 
     def own_transactions(self) -> "TransactionQuerySet":
@@ -125,6 +135,8 @@ class Statement(models.Model):
 
 
 class Source(models.TextChoices):
+    """How a Transaction came to have its Subcategory: by Rule, Categorizer, by hand or by IBAN."""
+
     RULE = "rule", _("Rule")
     CATEGORIZER = "categorizer", _("Categorizer")
     MANUAL = "manual", _("Manual")
@@ -158,6 +170,8 @@ def counts_in(subcategories: models.Q) -> models.Q:
 
 
 class TransactionQuerySet(models.QuerySet):
+    """Queries over Transactions that the app uses by name, such as the unresolved ones."""
+
     def unresolved(self):
         """Neither a Subcategory, a Transfer nor a Split."""
         return self.filter(UNRESOLVED)
@@ -198,6 +212,8 @@ class TransactionQuerySet(models.QuerySet):
 
 
 class Transaction(models.Model):
+    """One money movement on an Account, as the bank booked it, with how it is categorised."""
+
     account = models.ForeignKey(
         Account, on_delete=models.PROTECT, related_name="transactions", verbose_name=_("account")
     )
@@ -292,6 +308,7 @@ class Transaction(models.Model):
 
     @property
     def is_unresolved(self) -> bool:
+        """Whether the Transaction has no Subcategory, Transfer or Split yet."""
         return self.subcategory_id is None and not self.is_transfer and not self.is_split
 
     @property
@@ -415,6 +432,8 @@ class Transaction(models.Model):
 
 
 class Category(models.Model):
+    """A group of Subcategories for spending or income."""
+
     class Kind(models.TextChoices):
         SPENDING = "spending", _("Spending")
         INCOME = "income", _("Income")
@@ -520,11 +539,13 @@ class Setting(models.Model):
 
     @classmethod
     def get(cls, key: str) -> str:
+        """Returns the setting's value, or its default when it was never set."""
         setting = cls.objects.filter(key=key).first()
         return setting.value if setting else cls.DEFAULTS[key]
 
     @classmethod
     def put(cls, key: str, value: str) -> None:
+        """Stores the value of the setting, replacing an earlier one."""
         cls.objects.update_or_create(key=key, defaults={"value": value})
 
 
@@ -683,6 +704,7 @@ class Webhook(models.Model):
 
     @property
     def delivered(self) -> bool:
+        """Whether the last delivery to the webhook succeeded."""
         return self.last_outcome == self.Outcome.DELIVERED
 
     @property

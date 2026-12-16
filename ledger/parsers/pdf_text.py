@@ -12,6 +12,7 @@ from .types import ParseError
 
 
 def extract_text(content: bytes, *, layout: bool = False) -> str:
+    """Returns the text of every page of the PDF, joined by newlines; raises ParseError when it cannot be read."""
     try:
         with pdfplumber.open(io.BytesIO(content)) as pdf:
             return "\n".join(page.extract_text(layout=layout) or "" for page in pdf.pages)

@@ -47,6 +47,8 @@ STATEMENT_FIELDS = ("period_start", "period_end", "opening_balance", "closing_ba
 
 @dataclass(frozen=True)
 class FieldChange:
+    """One field that differs between the stored value and the re-parsed one."""
+
     name: str
     stored: Any
     parsed: Any
@@ -86,6 +88,7 @@ class ReparseResult:
 
     @property
     def has_differences(self) -> bool:
+        """Whether re-parsing found anything different from what is stored."""
         return bool(self.statement_changes or self.changed or self.added or self.removed)
 
 

@@ -1,3 +1,5 @@
+"""Template context for the Transactions waiting for review and for setup mode."""
+
 from django.utils.functional import SimpleLazyObject
 
 from .models import Transaction

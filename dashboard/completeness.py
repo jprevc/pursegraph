@@ -103,10 +103,12 @@ class Month:
 
     @property
     def not_tracked(self) -> bool:
+        """Whether the Account's Statements are not tracked at all."""
         return self.state == NOT_TRACKED
 
     @property
     def qualifier(self) -> str:
+        """The qualifier phrase for this state, such as "complete" or "partial"."""
         return qualifier(self.state)
 
 

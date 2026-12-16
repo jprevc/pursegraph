@@ -108,6 +108,7 @@ class Flow:
 
     @property
     def net(self) -> Decimal:
+        """Returns money in minus money out, plus the other amounts when there are any."""
         return self.money_in - self.money_out + (self.others or Decimal(0))
 
 
@@ -121,6 +122,7 @@ class Trend:
 
     @property
     def total(self) -> Decimal:
+        """Returns the sum of the amounts, zero when there are none."""
         return sum(self.amounts, Decimal(0))
 
 
@@ -536,6 +538,7 @@ def per_member(period: Period, filters: Filters) -> ViewData:
 
 
 def per_member_transactions(period: Period, filters: Filters, key: str) -> QuerySet[Transaction]:
+    """Returns the Transactions behind one Member's bucket of a per-Member view, narrowed by the Member filter."""
     # The Member's bucket, as the Member filter narrows to it.
     member, _sep, segment = key.partition(":")
     filters = replace(filters, member=member)
@@ -792,6 +795,7 @@ def heeded(view: str, filters: Filters) -> Filters:
 
 
 def view_data(view: str, period: Period, filters: Filters) -> ViewData:
+    """Returns the data the named dashboard view shows for the Period under the filters."""
     return VIEWS[view](period, filters)
 
 

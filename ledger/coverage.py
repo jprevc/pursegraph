@@ -20,6 +20,7 @@ class DateRange:
 
     @property
     def days(self) -> int:
+        """Returns the number of days in the range, both ends included."""
         return (self.end - self.start).days + 1
 
 

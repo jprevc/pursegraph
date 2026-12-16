@@ -1,3 +1,5 @@
+"""Template context for the navigation: which item the current page belongs to."""
+
 from dashboard.views import VIEWS
 
 # The navigation item each page belongs to, by URL name. Every dashboard view belongs to Dashboard.

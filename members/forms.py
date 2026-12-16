@@ -1,3 +1,5 @@
+"""Forms to add and rename Members."""
+
 from django import forms
 from django.contrib.auth import get_user_model
 from django.utils.translation import gettext_lazy as _
@@ -9,6 +11,8 @@ def name_field():
 
 
 class NewMemberForm(forms.ModelForm):
+    """The form to add a Member: their name."""
+
     name = name_field()
 
     class Meta:
@@ -30,4 +34,6 @@ class NewMemberForm(forms.ModelForm):
 
 
 class RenameMemberForm(forms.Form):
+    """The form to rename a Member."""
+
     name = name_field()

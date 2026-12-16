@@ -27,6 +27,7 @@ YEARS = range(1900, 3000)
 
 
 def today() -> date:
+    """Returns today's date in the local time zone."""
     return timezone.localdate()
 
 
@@ -46,21 +47,26 @@ def _month_end(year: int, month: int) -> date:
 
 @dataclass(frozen=True)
 class Period:
+    """A span of dates the dashboard shows: its unit (month, quarter, year or last 12 months), first day and last day."""
+
     unit: str
     start: date
     end: date
 
     @classmethod
     def month(cls, year: int, month: int) -> "Period":
+        """Returns the Period for the calendar month of that year."""
         return cls("month", _month_start(year, month), _month_end(year, month))
 
     @classmethod
     def quarter(cls, year: int, quarter: int) -> "Period":
+        """Returns the Period for that quarter (1 to 4) of the year."""
         first = _month_start(year, 3 * quarter - 2)
         return cls("quarter", first, _month_end(first.year, first.month + 2))
 
     @classmethod
     def year(cls, year: int) -> "Period":
+        """Returns the Period for the calendar year."""
         return cls("year", date(year, 1, 1), date(year, 12, 31))
 
     @classmethod
@@ -202,6 +208,7 @@ class Period:
 
     @property
     def previous(self) -> "Period":
+        """Returns the Period one step before this one."""
         return self.step(-1)
 
     @property

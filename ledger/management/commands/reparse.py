@@ -1,3 +1,5 @@
+"""The reparse command: re-parses stored Statement files and shows or applies the differences."""
+
 from django.core.management.base import BaseCommand, CommandError
 
 from ledger.models import Statement, Transaction
@@ -12,6 +14,8 @@ from ledger.reparse import (
 
 
 class Command(BaseCommand):
+    """Re-parses stored Statements and prints, or with --apply saves, the differences."""
+
     help = (
         "Re-parse stored Statement files and print the differences against the stored "
         "Statements and Transactions, such as after a parser fix. Only shows them unless --apply."
