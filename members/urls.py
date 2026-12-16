@@ -1,3 +1,5 @@
+"""URL routes of the Members pages."""
+
 from django.urls import path
 
 from . import views

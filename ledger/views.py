@@ -1,3 +1,5 @@
+"""Pages of the ledger app: Accounts, Statements, Transactions, Categories, Rules and settings."""
+
 import base64
 import json
 import re
@@ -246,11 +248,13 @@ def accounts(request):
 
 @admin_required
 def new_account(request):
+    """Shows the form for a new Account and creates it on submit."""
     return _account_form(request, Account())
 
 
 @admin_required
 def edit_account(request, pk):
+    """Shows the form to edit the Account and saves it on submit."""
     return _account_form(request, get_object_or_404(Account, pk=pk))
 
 
@@ -1571,6 +1575,7 @@ def new_rule(request):
 
 
 def edit_rule(request, pk):
+    """Shows the form to edit the Rule and saves it on submit."""
     rule = get_object_or_404(Rule, pk=pk)
     if request.method == "POST":
         return _rule_page(request, RuleForm(request.POST, instance=rule))

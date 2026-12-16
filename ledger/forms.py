@@ -1,3 +1,5 @@
+"""Forms of the ledger app: uploads, Accounts, pairing, Categories and Rules."""
+
 import base64
 import binascii
 from decimal import Decimal, InvalidOperation
@@ -31,6 +33,8 @@ NEW = "new"
 
 
 class MultipleFileInput(forms.FileInput):
+    """A file input that accepts several files at once."""
+
     allow_multiple_selected = True
 
 
@@ -40,6 +44,7 @@ class MultipleFileField(forms.FileField):
     widget = MultipleFileInput
 
     def clean(self, data, initial=None):
+        """Returns the list of cleaned files, empty when none came and none are required."""
         clean_one = super().clean
         if not data:
             return [clean_one(None, initial)] if self.required else []
@@ -115,6 +120,7 @@ class AccountForm(forms.Form):
             self.initial["account"] = str(accounts[0].pk)
 
     def clean(self):
+        """Refuses a new Account that has no name."""
         super().clean()
         data = self.cleaned_data
         if data.get("account") == NEW and not data.get("new_account_name", "").strip():
@@ -122,6 +128,7 @@ class AccountForm(forms.Form):
         return data
 
     def chosen_account(self) -> Account | NewAccount:
+        """Returns the existing Account chosen, or a NewAccount from the name and owners given."""
         if self.cleaned_data["account"] == NEW:
             return NewAccount(
                 self.cleaned_data["new_account_name"].strip(), tuple(self.cleaned_data["owners"])
@@ -171,9 +178,11 @@ class AccountAdminForm(forms.ModelForm):
             self.initial["ibans"] = "\n".join(self.instance.ibans.values_list("iban", flat=True))
 
     def clean_name(self):
+        """Returns the name without surrounding whitespace."""
         return self.cleaned_data["name"].strip()
 
     def clean_bank(self):
+        """Returns the bank, refusing a change when the Account already has Statements."""
         bank = self.cleaned_data["bank"]
         if self.instance.pk and bank != self.instance.bank and self.instance.statements.exists():
             raise forms.ValidationError(_("An Account with Statements keeps its bank."))
@@ -254,6 +263,7 @@ class OutcomeForm(forms.Form):
         ]
 
     def save(self) -> None:
+        """Saves the chosen outcome: pairs the Transaction by hand with the candidate, or applies the other choice."""
         value = self.cleaned_data["outcome"]
         if value in self.candidates:
             pair_by_hand(self.transaction, self.candidates[value])
@@ -298,6 +308,8 @@ def _typed_amount(typed: str) -> Decimal | None:
 
 
 class CategoryForm(forms.Form):
+    """The form to add or edit a Category: its name and kind."""
+
     name = forms.CharField(
         label=_("Name"), max_length=100, error_messages={"required": _("Name the Category.")}
     )
@@ -435,9 +447,11 @@ class RuleForm(forms.ModelForm):
         return draft, bool(subcategory) or outcome == TRANSFER
 
     def clean_description_contains(self):
+        """Returns the text to match in the description without surrounding whitespace."""
         return self.cleaned_data["description_contains"].strip()
 
     def clean_counterparty_iban(self):
+        """Returns the counterparty IBAN tidied to its standard form."""
         return tidy_iban(self.cleaned_data["counterparty_iban"])
 
     def clean(self):

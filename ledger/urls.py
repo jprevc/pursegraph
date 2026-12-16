@@ -1,3 +1,5 @@
+"""URL routes of the ledger app, including the API."""
+
 from django.urls import path
 from django.views.generic import RedirectView
 

@@ -1,3 +1,5 @@
+"""Decorators that restrict a view to logged-in Members or admins."""
+
 from functools import wraps
 
 from django.core.exceptions import PermissionDenied

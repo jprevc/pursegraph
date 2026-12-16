@@ -46,6 +46,7 @@ Answer with JSON only."""
 
 
 def log(line: str) -> None:
+    """Prints the line to stderr at once."""
     print(line, file=sys.stderr, flush=True)
 
 
@@ -218,6 +219,7 @@ class Runner:
         threading.Thread(target=self._loop, name="categorizer", daemon=True).start()
 
     def ask(self) -> None:
+        """Asks for a run, which the background loop starts as soon as it is free."""
         self._asked.set()
 
     def _loop(self) -> None:

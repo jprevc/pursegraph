@@ -19,6 +19,8 @@ SAY_TRIES_LEFT_FROM = 3
 
 
 class LoginForm(AuthenticationForm):
+    """The login form, with its own wording for a wrong username or password."""
+
     error_messages = {
         **AuthenticationForm.error_messages,
         "invalid_login": _("That username and password don't match."),
@@ -31,6 +33,8 @@ class LoginForm(AuthenticationForm):
 
 
 class LoginView(auth_views.LoginView):
+    """The login page, which sends a logged-in Member on."""
+
     form_class = LoginForm
     redirect_authenticated_user = True
 

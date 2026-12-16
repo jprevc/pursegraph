@@ -23,14 +23,17 @@ class Group:
 
     @property
     def description(self) -> str:
+        """Returns the description the group's Transactions share."""
         return self.transactions[0].description
 
     @property
     def size(self) -> int:
+        """Returns how many Transactions the group holds."""
         return len(self.transactions)
 
     @property
     def newest(self) -> Transaction:
+        """Returns the group's newest Transaction."""
         return self.transactions[-1]
 
     @property
@@ -40,18 +43,22 @@ class Group:
 
     @property
     def pks(self) -> list[int]:
+        """Returns the primary keys of the group's Transactions."""
         return [t.pk for t in self.transactions]
 
     @property
     def total(self) -> Decimal:
+        """Returns the sum of the group's amounts."""
         return sum((t.amount for t in self.transactions), Decimal(0))
 
     @property
     def ambiguous(self) -> bool:
+        """Whether the group's pairing is ambiguous."""
         return self.transactions[0].ambiguous_pairing
 
     @property
     def waiting(self) -> bool:
+        """Whether any Transaction of the group still waits for a decision."""
         return any(t.is_unresolved or t.ambiguous_pairing for t in self.transactions)
 
     @property
@@ -73,6 +80,7 @@ class Group:
 
     @property
     def confidence(self) -> float | None:
+        """Returns the Categorizer's confidence in the suggestion, or None when there is none."""
         suggested = self._suggested
         return suggested.confidence if suggested else None
 
@@ -131,6 +139,7 @@ class LastTime:
 
     @property
     def source_caption(self) -> str:
+        """Returns the caption telling how the Subcategory was chosen, empty when it was not."""
         return str(SOURCE_CAPTIONS[Source(self.source)]) if self.source else ""
 
 

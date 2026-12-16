@@ -42,11 +42,13 @@ def add_category(name: str, kind: str) -> Category:
 
 
 def add_subcategory(category: Category, name: str) -> Subcategory:
+    """Creates and returns a Subcategory at the end of the Category's list."""
     position = _next_position(category.subcategories.filter(is_catch_all=False))
     return Subcategory.objects.create(category=category, name=name, position=position)
 
 
 def rename(item: Category | Subcategory, name: str) -> None:
+    """Gives the Category or Subcategory the new name."""
     item.name = name
     item.save(update_fields=["name"])
 
@@ -57,10 +59,12 @@ def _next_position(siblings) -> int:
 
 
 def move_category(category: Category, direction: str) -> None:
+    """Moves the Category one place in the given direction."""
     _move(list(Category.objects.all()), category, direction)
 
 
 def move_subcategory(subcategory: Subcategory, direction: str) -> None:
+    """Moves the Subcategory one place in the given direction among its Category's Subcategories, unless it is the catch-all."""
     if not subcategory.is_catch_all:
         _move(
             list(subcategory.category.subcategories.filter(is_catch_all=False)),

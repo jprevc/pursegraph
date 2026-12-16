@@ -1,3 +1,5 @@
+"""Pages for Members: the list, adding, renaming, passwords and invitations."""
+
 from datetime import timedelta
 
 from axes.utils import reset
@@ -28,6 +30,7 @@ from .permissions import admin_required
 
 @admin_required
 def member_list(request):
+    """Shows the list of Members."""
     return _members_page(request)
 
 
@@ -257,11 +260,13 @@ class SetPasswordView(auth_views.PasswordResetConfirmView):
     success_url = reverse_lazy("login")
 
     def get_user(self, uidb64):
+        """Returns the Member for the link, or None when they are deactivated."""
         user = super().get_user(uidb64)
         # A deactivated Member's links stop working.
         return user if user is not None and user.is_active else None
 
     def form_valid(self, form):
+        """Sets the password, clears the Member's failed-login lockout and confirms."""
         response = super().form_valid(form)
         reset(username=form.user.get_username())
         messages.success(self.request, _("Your password is set. Log in with it."))

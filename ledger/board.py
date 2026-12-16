@@ -65,6 +65,7 @@ class Stretch:
 
     @property
     def is_gap(self) -> bool:
+        """Whether this stretch is a gap in coverage rather than covered time."""
         return self.kind == "gap"
 
     @property
@@ -93,6 +94,7 @@ class Stretch:
 
     @property
     def label_fits(self) -> bool:
+        """Whether the stretch is wide enough to show its label."""
         return self.width > LABEL_FITS
 
 

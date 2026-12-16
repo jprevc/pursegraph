@@ -27,6 +27,7 @@ def create(name: str, created_by) -> tuple[ApiToken, str]:
 
 
 def active() -> "QuerySet[ApiToken]":
+    """Returns the API tokens that are not revoked."""
     return ApiToken.objects.filter(revoked_at__isnull=True)
 
 

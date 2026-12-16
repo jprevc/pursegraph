@@ -71,6 +71,7 @@ class Diagnosis:
 
     @property
     def balances_add_up(self) -> bool:
+        """Whether the Transactions add up to the Statement's closing balance."""
         return self.expected_closing == self.closing_balance
 
 
@@ -144,6 +145,8 @@ class CheckedStatement:
 
 @dataclass(frozen=True)
 class ImportSummary:
+    """What an import did: the Account, the Statement's period and how many Transactions were imported."""
+
     account: Account
     period_start: date
     period_end: date

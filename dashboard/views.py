@@ -1,3 +1,5 @@
+"""Dashboard pages: each view, its drill-down and its filter controls."""
+
 import re
 from collections.abc import Callable
 from dataclasses import dataclass

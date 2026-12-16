@@ -63,6 +63,8 @@ class Query:
 
 @dataclass(frozen=True)
 class Suggestion:
+    """A Subcategory the Categorizer suggests for a Transaction, with its confidence."""
+
     subcategory: Subcategory
     """One of the Subcategories offered."""
     confidence: float
