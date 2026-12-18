@@ -390,12 +390,14 @@ def commit_statement(
                 for row in new_rows
             )
             statement.transactions.add(*transactions, *duplicates)
-            new = Transaction.objects.filter(pk__in=[t.pk for t in transactions])
-            steps = run_automatic_steps(new)
-            transfers = new.filter(is_transfer=True)
+            new_transactions = Transaction.objects.filter(
+                pk__in=[transaction.pk for transaction in transactions]
+            )
+            steps = run_automatic_steps(new_transactions)
+            transfers = new_transactions.filter(is_transfer=True)
             paired_count = transfers.filter(counterpart__isnull=False).count()
             one_sided_count = transfers.filter(counterpart__isnull=True).count()
-            awaiting_count = new.unresolved().count()
+            awaiting_count = new_transactions.unresolved().count()
             webhooks.fire_if_waiting()
         except IntegrityError as err:
             # The same file (or another Statement of this IBAN) was imported concurrently, after the checks.
@@ -434,8 +436,8 @@ class AutomaticSteps:
     ambiguous_count: int
 
 
-def run_automatic_steps(new: TransactionQuerySet) -> AutomaticSteps:
-    """Gives the unresolved ones of `new`, Transactions just imported, their automatic outcomes.
+def run_automatic_steps(new_transactions: TransactionQuerySet) -> AutomaticSteps:
+    """Gives the unresolved ones of `new_transactions`, Transactions just imported, their automatic outcomes.
 
     In order: bank fees the parser split off are categorized, the IBAN rule and pairing recognise
     Transfers, the Rules categorize, and pairing runs again for the Transfers the Rules marked.
@@ -444,13 +446,13 @@ def run_automatic_steps(new: TransactionQuerySet) -> AutomaticSteps:
     # None once an admin deleted it; fees then wait in the Review queue.
     bank_fees = Subcategory.objects.filter(is_bank_fees=True).first()
     if bank_fees:
-        new.unresolved().filter(is_fee=True).update(
+        new_transactions.unresolved().filter(is_fee=True).update(
             subcategory=bank_fees, source=Source.PARSER, decided_at=timezone.now()
         )
-    apply_iban_rule(new)
-    before_rules = pair(new)
-    rule_count = apply_rules(new)
-    after_rules = pair(new)
+    apply_iban_rule(new_transactions)
+    before_rules = pair(new_transactions)
+    rule_count = apply_rules(new_transactions)
+    after_rules = pair(new_transactions)
     return AutomaticSteps(
         rule_count,
         before_rules.converted_count + after_rules.converted_count,
@@ -578,10 +580,12 @@ def _match_coverage(
     ranges = account.coverage()
     if not ranges:
         return [], rows
-    edge_days = {r.start for r in ranges} | {r.end for r in ranges}
+    edge_days = {date_range.start for date_range in ranges} | {
+        date_range.end for date_range in ranges
+    }
 
     def covered(day):
-        return any(day in r for r in ranges)
+        return any(day in date_range for date_range in ranges)
 
     new_by_day: dict[date, list[ParsedRow]] = {}
     for row in rows:
@@ -632,23 +636,27 @@ def _match_key(
 
 
 def _match_day(
-    existing: list[Transaction], new: list[ParsedRow]
+    existing: list[Transaction], new_rows: list[ParsedRow]
 ) -> tuple[list[Transaction], list[Transaction], list[ParsedRow]]:
     """Match one day's rows as a multiset on (amount, plus running balance where printed).
 
     Returns the matched existing Transactions, the unmatched existing ones and the unmatched new rows.
     """
-    both: list[Transaction | ParsedRow] = [*existing, *new]
+    candidates: list[Transaction | ParsedRow] = [*existing, *new_rows]
     with_balance = all(
-        transaction_or_row.running_balance is not None for transaction_or_row in both
+        transaction_or_row.running_balance is not None for transaction_or_row in candidates
     )
 
     unmatched = list(existing)
     matched: list[Transaction] = []
     unexpected: list[ParsedRow] = []
-    for row in new:
+    for row in new_rows:
         match = next(
-            (t for t in unmatched if _match_key(t, with_balance) == _match_key(row, with_balance)),
+            (
+                transaction
+                for transaction in unmatched
+                if _match_key(transaction, with_balance) == _match_key(row, with_balance)
+            ),
             None,
         )
         if match is None:

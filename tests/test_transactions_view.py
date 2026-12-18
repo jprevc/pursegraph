@@ -262,10 +262,13 @@ def test_the_pager_announces_the_page(logged_in_client: Client) -> None:
 def test_decided_just_now_is_named_and_cleared_with_the_filters(
     logged_in_client: Client, household: dict[str, Member]
 ) -> None:
-    pks = list(Transaction.objects.filter(date__month=9).values_list("pk", flat=True)[:3])
+    transaction_ids = list(
+        Transaction.objects.filter(date__month=9).values_list("pk", flat=True)[:3]
+    )
 
     page = logged_in_client.get(
-        "/transactions/", {"decided": ",".join(map(str, pks)), "dashboard": "period=2026-09"}
+        "/transactions/",
+        {"decided": ",".join(map(str, transaction_ids)), "dashboard": "period=2026-09"},
     ).content.decode()
 
     summary = text(found(r'<p id="summary".*?</p>', page))
@@ -346,7 +349,7 @@ def test_decided_by_offers_anything_then_each_way_an_outcome_is_set(
     facet = decided_facet(page)
 
     assert text(found(r'<span id="facet-source">([^<]*)</span>', page, 1)) == "Decided by"
-    assert [text(t) for t in re.findall(r'<span class="t">([^<]*)', facet)] == [
+    assert [text(facet_label) for facet_label in re.findall(r'<span class="t">([^<]*)', facet)] == [
         "Anything",
         "Rule",
         "Categorizer",
@@ -397,10 +400,14 @@ def header(page: str, label: str) -> tuple[str | None, str | None, str | None, s
     """A table header's sort link, what it says it gives, its arrow and its `aria-sort` ("" if it has none); no
     link, title or arrow if it doesn't sort."""
     thead = found(r"<thead>.*?</thead>", page)
-    th = next(th for th in re.findall(r"<th.*?</th>", thead, re.S) if text(th).startswith(label))
-    link = re.search(r'<a class="sort-h" href="([^"]*)"[^>]*title="([^"]*)"', th)
-    arrow = re.search(r'href="#i-(\w+)"', th)
-    aria_sort = re.search(r'aria-sort="(\w+)"', th)
+    header_cell = next(
+        header_cell
+        for header_cell in re.findall(r"<th.*?</th>", thead, re.S)
+        if text(header_cell).startswith(label)
+    )
+    link = re.search(r'<a class="sort-h" href="([^"]*)"[^>]*title="([^"]*)"', header_cell)
+    arrow = re.search(r'href="#i-(\w+)"', header_cell)
+    aria_sort = re.search(r'aria-sort="(\w+)"', header_cell)
     return (
         html.unescape(link[1]) if link else None,
         html.unescape(link[2]) if link else None,

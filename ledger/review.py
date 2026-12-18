@@ -42,14 +42,14 @@ class Group:
         return self.newest.pk
 
     @property
-    def pks(self) -> list[int]:
+    def transaction_pks(self) -> list[int]:
         """Returns the primary keys of the group's Transactions."""
-        return [t.pk for t in self.transactions]
+        return [transaction.pk for transaction in self.transactions]
 
     @property
     def total(self) -> Decimal:
         """Returns the sum of the group's amounts."""
-        return sum((t.amount for t in self.transactions), Decimal(0))
+        return sum((transaction.amount for transaction in self.transactions), Decimal(0))
 
     @property
     def ambiguous(self) -> bool:
@@ -59,18 +59,33 @@ class Group:
     @property
     def waiting(self) -> bool:
         """Whether any Transaction of the group still waits for a decision."""
-        return any(t.is_unresolved or t.ambiguous_pairing for t in self.transactions)
+        return any(
+            transaction.is_unresolved or transaction.ambiguous_pairing
+            for transaction in self.transactions
+        )
 
     @property
     def counterparty(self) -> str:
         """The newest counterparty named."""
         return next(
-            (t.counterparty_name for t in reversed(self.transactions) if t.counterparty_name), ""
+            (
+                transaction.counterparty_name
+                for transaction in reversed(self.transactions)
+                if transaction.counterparty_name
+            ),
+            "",
         )
 
     @property
     def _suggested(self) -> Transaction | None:
-        return next((t for t in reversed(self.transactions) if t.pending_suggestion_id), None)
+        return next(
+            (
+                transaction
+                for transaction in reversed(self.transactions)
+                if transaction.pending_suggestion_id
+            ),
+            None,
+        )
 
     @property
     def suggestion(self) -> Subcategory | None:
@@ -98,26 +113,28 @@ def _queryset():
 
 def sorted_groups(groups: list[Group]) -> list[Group]:
     """Newest first, by their newest Transaction."""
-    return sorted(groups, key=lambda g: (g.newest.date, g.newest.pk), reverse=True)
+    return sorted(groups, key=lambda group: (group.newest.date, group.newest.pk), reverse=True)
 
 
 def waiting_groups() -> list[Group]:
     """The Review queue's groups, newest first."""
     by_description: dict[str, Group] = {}
     alone: list[Group] = []
-    for t in _queryset().filter(pk__in=Transaction.objects.in_review_queue().values("pk")):
-        if t.ambiguous_pairing:
-            alone.append(Group([t]))
-        elif group := by_description.get(t.description):
-            group.transactions.append(t)
+    for transaction in _queryset().filter(
+        pk__in=Transaction.objects.in_review_queue().values("pk")
+    ):
+        if transaction.ambiguous_pairing:
+            alone.append(Group([transaction]))
+        elif group := by_description.get(transaction.description):
+            group.transactions.append(transaction)
         else:
-            by_description[t.description] = Group([t])
+            by_description[transaction.description] = Group([transaction])
     return sorted_groups([*by_description.values(), *alone])
 
 
-def group_of(pks: list[int]) -> Group | None:
+def group_of(transaction_pks: list[int]) -> Group | None:
     """The Transactions `pks` as one group, whatever their outcome now: a group decided just now."""
-    transactions = list(_queryset().filter(pk__in=pks))
+    transactions = list(_queryset().filter(pk__in=transaction_pks))
     return Group(transactions) if transactions else None
 
 
@@ -170,8 +187,10 @@ def completed_month(decided: list[int]) -> date | None:
     Account has a Statement for it, it is over, and nothing in it is awaiting review."""
     months = sorted(
         {
-            d.replace(day=1)
-            for d in Transaction.objects.filter(pk__in=decided).values_list("date", flat=True)
+            transaction_date.replace(day=1)
+            for transaction_date in Transaction.objects.filter(pk__in=decided).values_list(
+                "date", flat=True
+            )
         },
         reverse=True,
     )

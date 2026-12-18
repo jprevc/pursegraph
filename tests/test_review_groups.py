@@ -27,12 +27,12 @@ def txn(
     )
 
 
-def sub(category: str, name: str) -> Subcategory:
+def make_subcategory(category: str, name: str) -> Subcategory:
     return Subcategory.objects.get(category__name=category, name=name)
 
 
 def described(groups: list[Group]) -> list[tuple[str, int]]:
-    return [(g.description, g.size) for g in groups]
+    return [(group.description, group.size) for group in groups]
 
 
 def test_waiting_transactions_with_one_description_form_a_group_newest_group_first(
@@ -44,13 +44,19 @@ def test_waiting_transactions_with_one_description_form_a_group_newest_group_fir
     txn(revolut, date(2026, 9, 30), "-7.80", "Kavarna Zvezda")
     txn(revolut, date(2026, 9, 26), "-8.40", "Bolt.eu")
     txn(revolut, date(2026, 10, 1), "-5.00", "bolt.eu")  # exact description only
-    txn(revolut, date(2026, 10, 3), "-9.00", "Decided", subcategory=sub("Food", "Groceries"))
+    txn(
+        revolut,
+        date(2026, 10, 3),
+        "-9.00",
+        "Decided",
+        subcategory=make_subcategory("Food", "Groceries"),
+    )
 
     groups = review.waiting_groups()
 
     assert described(groups) == [("Bolt.eu", 3), ("bolt.eu", 1), ("Kavarna Zvezda", 1)]
     bolt = groups[0]
-    assert [t.date for t in bolt.transactions] == [
+    assert [transaction.date for transaction in bolt.transactions] == [
         date(2026, 9, 24),
         date(2026, 9, 26),
         date(2026, 10, 2),
@@ -68,12 +74,15 @@ def test_an_ambiguous_transfer_side_is_a_group_of_its_own(
     groups = review.waiting_groups()
 
     assert described(groups) == [("Savings", 1), ("Savings", 1)]
-    assert [g.ambiguous for g in groups] == [False, True]
+    assert [group.ambiguous for group in groups] == [False, True]
 
 
 def test_a_group_takes_its_newest_suggestion(accounts: tuple[Account, Account]) -> None:
     revolut, _ = accounts
-    fuel, transport = sub("Transport", "Fuel"), sub("Transport", "Public transport & car sharing")
+    fuel, transport = (
+        make_subcategory("Transport", "Fuel"),
+        make_subcategory("Transport", "Public transport & car sharing"),
+    )
     txn(revolut, date(2026, 9, 1), "-5", "Bolt.eu", suggested_subcategory=fuel, confidence=0.9)
     txn(
         revolut, date(2026, 9, 3), "-5", "Bolt.eu", suggested_subcategory=transport, confidence=0.78
@@ -81,7 +90,7 @@ def test_a_group_takes_its_newest_suggestion(accounts: tuple[Account, Account]) 
     txn(revolut, date(2026, 9, 5), "-5", "Bolt.eu")
     txn(revolut, date(2026, 9, 6), "-5", "Kavarna")
 
-    bolt, kavarna = sorted(review.waiting_groups(), key=lambda g: g.description)
+    bolt, kavarna = sorted(review.waiting_groups(), key=lambda group: group.description)
 
     assert (bolt.suggestion, bolt.confidence) == (transport, 0.78)
     assert kavarna.suggestion is None
@@ -91,7 +100,10 @@ def test_last_time_is_the_newest_outcome_of_the_description_outside_the_queue(
     accounts: tuple[Account, Account],
 ) -> None:
     revolut, n26 = accounts
-    fuel, transport = sub("Transport", "Fuel"), sub("Transport", "Public transport & car sharing")
+    fuel, transport = (
+        make_subcategory("Transport", "Fuel"),
+        make_subcategory("Transport", "Public transport & car sharing"),
+    )
     txn(revolut, date(2026, 7, 1), "-5", "Bolt.eu", subcategory=transport, source=Source.MANUAL)
     txn(n26, date(2026, 8, 2), "-5", "Bolt.eu", subcategory=transport, source=Source.RULE)
     newest = txn(
@@ -156,7 +168,7 @@ def test_the_month_completed_is_the_newest_month_decided_into_that_is_complete(
     covered: tuple[Account, Account], today: None
 ) -> None:
     revolut, _ = covered
-    groceries = sub("Food", "Groceries")
+    groceries = make_subcategory("Food", "Groceries")
     august = txn(revolut, date(2026, 8, 5), "-5", "A", subcategory=groceries)
     september = txn(revolut, date(2026, 9, 5), "-5", "S", subcategory=groceries)
     october = txn(revolut, date(2026, 10, 5), "-5", "O", subcategory=groceries)
@@ -171,7 +183,7 @@ def test_a_month_with_something_still_waiting_is_not_completed(
     covered: tuple[Account, Account], today: None
 ) -> None:
     revolut, _ = covered
-    groceries = sub("Food", "Groceries")
+    groceries = make_subcategory("Food", "Groceries")
     august = txn(revolut, date(2026, 8, 5), "-5", "A", subcategory=groceries)
     september = txn(revolut, date(2026, 9, 5), "-5", "S", subcategory=groceries)
     txn(revolut, date(2026, 9, 9), "-5", "Still waiting")
@@ -182,6 +194,8 @@ def test_a_month_with_something_still_waiting_is_not_completed(
 def test_a_month_with_a_gap_is_not_completed(covered: tuple[Account, Account], today: None) -> None:
     revolut, _ = covered
     revolut.statements.update(period_end=date(2026, 9, 20))
-    september = txn(revolut, date(2026, 9, 5), "-5", "S", subcategory=sub("Food", "Groceries"))
+    september = txn(
+        revolut, date(2026, 9, 5), "-5", "S", subcategory=make_subcategory("Food", "Groceries")
+    )
 
     assert review.completed_month([september.pk]) is None

@@ -322,8 +322,8 @@ class Transaction(models.Model):
         Groceries 50,00 €, Home › Furniture & household 30,00 €" or "Awaiting review"."""
         if self.is_split:
             parts = ", ".join(
-                f"{p.subcategory.category.name} › {p.subcategory.name} {figures.money(abs(p.amount))}"
-                for p in self.parts.select_related("subcategory__category")
+                f"{part.subcategory.category.name} › {part.subcategory.name} {figures.money(abs(part.amount))}"
+                for part in self.parts.select_related("subcategory__category")
             )
             return _("Split: %(parts)s") % {"parts": parts}
         if self.subcategory_id:
@@ -346,10 +346,13 @@ class Transaction(models.Model):
         """A Split's Parts as its Part rows show them, each with "em" or "dim" when only some count where the rows are
         listed (`TransactionQuerySet.with_counted`), else ""."""
         parts = list(self.parts.all())
-        counted = [getattr(p, "counted", True) for p in parts]
+        counted = [getattr(part, "counted", True) for part in parts]
         if all(counted):
-            return [(p, "") for p in parts]
-        return [(p, "em" if c else "dim") for p, c in zip(parts, counted, strict=True)]
+            return [(part, "") for part in parts]
+        return [
+            (part, "em" if is_counted else "dim")
+            for part, is_counted in zip(parts, counted, strict=True)
+        ]
 
     @property
     def source_caption(self) -> str:
@@ -599,18 +602,18 @@ class Rule(models.Model):
 
     def condition(self) -> models.Q:
         """The Transactions this Rule matches."""
-        q = models.Q()
+        matching = models.Q()
         if self.description_contains:
-            q &= models.Q(description__unaccent__icontains=self.description_contains)
+            matching &= models.Q(description__unaccent__icontains=self.description_contains)
         if self.counterparty_iban:
-            q &= models.Q(counterparty_iban=self.counterparty_iban)
+            matching &= models.Q(counterparty_iban=self.counterparty_iban)
         if self.direction == self.Direction.IN:
-            q &= models.Q(amount__gt=0)
+            matching &= models.Q(amount__gt=0)
         elif self.direction == self.Direction.OUT:
-            q &= models.Q(amount__lt=0)
+            matching &= models.Q(amount__lt=0)
         if self.account_id:
-            q &= models.Q(account_id=self.account_id)
-        return q
+            matching &= models.Q(account_id=self.account_id)
+        return matching
 
     @property
     def outcome_label(self) -> str:
@@ -634,12 +637,20 @@ class Rule(models.Model):
             return f"“{self.description_contains}”"
         if self.counterparty_iban:
             return self.iban_grouped
-        on = self.account.name if self.account_id and self.account else ""
+        account_name = self.account.name if self.account_id and self.account else ""
         if self.direction == self.Direction.IN:
-            return _("Money in on %(account)s") % {"account": on} if on else str(_("Money in"))
+            return (
+                _("Money in on %(account)s") % {"account": account_name}
+                if account_name
+                else str(_("Money in"))
+            )
         if self.direction == self.Direction.OUT:
-            return _("Money out on %(account)s") % {"account": on} if on else str(_("Money out"))
-        return _("Anything on %(account)s") % {"account": on}
+            return (
+                _("Money out on %(account)s") % {"account": account_name}
+                if account_name
+                else str(_("Money out"))
+            )
+        return _("Anything on %(account)s") % {"account": account_name}
 
 
 class ApiToken(models.Model):

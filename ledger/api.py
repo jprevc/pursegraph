@@ -33,8 +33,8 @@ MAX_LIMIT = 200
 DEFAULT_LIMIT = suggestions.BATCH_SIZE
 
 
-def _error(status: int, why: str) -> JsonResponse:
-    return JsonResponse({"error": why}, status=status)
+def _error(status: int, message: str) -> JsonResponse:
+    return JsonResponse({"error": message}, status=status)
 
 
 def api_token_required(view):
@@ -71,7 +71,10 @@ def waiting(request):
     subcategories, batch = suggestions.waiting(int(limit))
     return JsonResponse(
         {
-            "subcategories": [{"id": s.pk, "label": suggestions.label(s)} for s in subcategories],
+            "subcategories": [
+                {"id": subcategory.pk, "label": suggestions.label(subcategory)}
+                for subcategory in subcategories
+            ],
             "transactions": [
                 {
                     "id": pk,

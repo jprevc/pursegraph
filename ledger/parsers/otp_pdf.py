@@ -97,7 +97,7 @@ def parse(text: str) -> ParsedStatement:
     start_year = period_end.year if start_month <= period_end.month else period_end.year - 1
     rows = _rows(text, opening, period_end)
     netted = sum(
-        (-comma_money(r.raw["printed_amount"]) for r in rows if "printed_amount" in r.raw),
+        (-comma_money(row.raw["printed_amount"]) for row in rows if "printed_amount" in row.raw),
         Decimal(0),
     )
     return ParsedStatement(
@@ -126,7 +126,7 @@ def _finish_row(row: list[str], rows: list[ParsedRow], opening: Decimal, period_
     if row:
         balance = rows[-1].running_balance if rows else opening
         assert balance is not None  # every OTP row has its running balance
-        rows.append(_row(row.copy(), balance, period_end))
+        rows.append(_parse_row(row.copy(), balance, period_end))
         row.clear()
 
 
@@ -161,7 +161,7 @@ def _rows(text: str, opening: Decimal, period_end: date) -> list[ParsedRow]:
     return rows
 
 
-def _row(lines: list[str], previous_balance: Decimal, period_end: date) -> ParsedRow:
+def _parse_row(lines: list[str], previous_balance: Decimal, period_end: date) -> ParsedRow:
     """A row's lines: <value date> <ID> [<payee>] <amount> <balance> <description>, then
     <booking date> [<payee, continued>] [<description, continued>], then the payee's other lines."""
     text = " / ".join(lines)

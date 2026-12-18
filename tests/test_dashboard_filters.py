@@ -21,7 +21,9 @@ def today(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def spent(page: str) -> dict[str, float]:
-    return {b["name"]: b["value"] for b in view_chart(page, "spending")["segments"]}
+    return {
+        segment["name"]: segment["value"] for segment in view_chart(page, "spending")["segments"]
+    }
 
 
 def test_a_member_filter_narrows_spending_to_that_members_own_accounts(

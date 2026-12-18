@@ -30,16 +30,18 @@ def income_key(name: str) -> str:
 
 def flow_table(page: str) -> list[tuple[str, str, str]]:
     """Each group of the table, Money in and Money out, with its lines, then the balance line."""
-    rows = re.findall(r'<tr class="(mark|subcategory|balance)"[^>]*>(.*?)</tr>', page, re.S)
+    matches = re.findall(r'<tr class="(mark|subcategory|balance)"[^>]*>(.*?)</tr>', page, re.S)
     return [
         (
             kind,
             *[
-                html.unescape(c)
-                for c in re.findall(r"<td[^>]*>(?:<button[^>]*>)?([^<]*)(?:</button>)?</td>", cells)
+                html.unescape(cell)
+                for cell in re.findall(
+                    r"<td[^>]*>(?:<button[^>]*>)?([^<]*)(?:</button>)?</td>", cells
+                )
             ],
         )
-        for kind, cells in rows
+        for kind, cells in matches
     ]
 
 
@@ -70,7 +72,7 @@ def test_the_sankey_has_uniquely_named_nodes_and_balanced_links(
     page = logged_in_client.get("/money-flow/", {"period": "2026-09"}).content.decode()
 
     chart = view_chart(page, "money_flow")
-    nodes = [(n["name"], n["label"], n["key"]) for n in chart["nodes"]]
+    nodes = [(node["name"], node["label"], node["key"]) for node in chart["nodes"]]
     assert nodes == [
         (salary, "Salary", salary),
         (interest, "Interest", interest),
@@ -81,7 +83,7 @@ def test_the_sankey_has_uniquely_named_nodes_and_balanced_links(
         ("awaiting", "Awaiting review", "awaiting"),
         ("left_over", "Left over", None),
     ]
-    assert len({n["name"] for n in chart["nodes"]}) == len(chart["nodes"])
+    assert len({node["name"] for node in chart["nodes"]}) == len(chart["nodes"])
     links = [(link["source"], link["target"], link["value"]) for link in chart["links"]]
     assert links == [
         (salary, "household", 3500),
@@ -160,7 +162,7 @@ def test_each_income_node_wears_its_own_income_categorys_hue(
     )  # fmt: skip
     page = logged_in_client.get("/money-flow/", {"period": "2026-09"}).content.decode()
 
-    hues = {n["label"]: n["category"] for n in view_chart(page, "money_flow")["nodes"]}
+    hues = {node["label"]: node["category"] for node in view_chart(page, "money_flow")["nodes"]}
     income = category_key("Income")
     assert hues == {
         "Salary": income,

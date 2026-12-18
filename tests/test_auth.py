@@ -87,19 +87,22 @@ def test_no_email_password_reset_page(client: Client) -> None:
 
 def field(page: str, name: str) -> str:
     """The `<input>` tag of the login form's field `name`."""
-    tag = re.search(rf'<input[^>]*name="{name}"[^>]*>', page)
-    assert tag, f"no field {name!r}"
-    return tag[0]
+    input_tag = re.search(rf'<input[^>]*name="{name}"[^>]*>', page)
+    assert input_tag, f"no field {name!r}"
+    return input_tag[0]
 
 
 def described_by(page: str, name: str) -> str:
     """The words of the messages the field `name` points at with aria-describedby."""
-    ids = re.search(r'aria-describedby="([^"]*)"', field(page, name))
-    if not ids:
+    describedby_match = re.search(r'aria-describedby="([^"]*)"', field(page, name))
+    if not describedby_match:
         return ""
-    messages = [re.search(rf'<p[^>]*id="{i}"[^>]*>(.*?)</p>', page, re.S) for i in ids[1].split()]
+    messages = [
+        re.search(rf'<p[^>]*id="{message_id}"[^>]*>(.*?)</p>', page, re.S)
+        for message_id in describedby_match[1].split()
+    ]
     assert all(messages), "aria-describedby names a missing message"
-    return " ".join(page_text(m[1]) for m in messages if m)
+    return " ".join(page_text(message[1]) for message in messages if message)
 
 
 def test_an_empty_username_is_named_under_its_field_which_takes_focus(

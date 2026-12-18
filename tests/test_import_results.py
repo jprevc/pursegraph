@@ -31,7 +31,7 @@ def summary(**counts: int) -> ImportSummary:
 
 
 def said(counts: list[Count]) -> list[str]:
-    return [f"{c.figure} {c.text}" for c in counts]
+    return [f"{count.figure} {count.text}" for count in counts]
 
 
 def test_every_count_that_applies_is_said() -> None:
@@ -59,7 +59,7 @@ def test_every_count_that_applies_is_said() -> None:
         "41 categorized by Rules",
         "20 wait for suggestions and review",
     ]
-    assert not any(c.zero for c in counts)
+    assert not any(count.zero for count in counts)
 
 
 def test_zero_counts_read_no_and_the_ones_that_only_sometimes_apply_are_left_out() -> None:
@@ -72,7 +72,7 @@ def test_zero_counts_read_no_and_the_ones_that_only_sometimes_apply_are_left_out
         "No Transactions categorized by Rules",
         "No Transactions wait for suggestions and review",
     ]
-    assert [c.zero for c in counts] == [False, True, True, True, True]
+    assert [count.zero for count in counts] == [False, True, True, True, True]
 
 
 def rejected(filename: str, *, already: bool = False) -> FileResult:

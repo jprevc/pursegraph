@@ -45,7 +45,7 @@ class Command(BaseCommand):
         )
         if statement_ids:
             statements = statements.filter(pk__in=statement_ids)
-            missing = set(statement_ids) - {s.pk for s in statements}
+            missing = set(statement_ids) - {statement.pk for statement in statements}
             if missing:
                 raise CommandError(f"No Statement with id {', '.join(map(str, sorted(missing)))}.")
 
@@ -59,20 +59,20 @@ class Command(BaseCommand):
             for change in result.statement_changes:
                 self.stdout.write(f"  {_change(change)}")
             # In date order, whatever the kind of difference.
-            rows = [
+            dated_differences = [
                 *((changed.transaction.date, changed) for changed in result.changed),
                 *((row.date, row) for row in result.added),
                 *((transaction.date, transaction) for transaction in result.removed),
             ]
-            for _day, row in sorted(rows, key=lambda dated: dated[0]):
-                if isinstance(row, ChangedRow):
-                    self.stdout.write(f"  ~ {describe_row(row.transaction)}")
-                    for change in row.changes:
+            for _day, difference in sorted(dated_differences, key=lambda dated: dated[0]):
+                if isinstance(difference, ChangedRow):
+                    self.stdout.write(f"  ~ {describe_row(difference.transaction)}")
+                    for change in difference.changes:
                         self.stdout.write(f"      {_change(change)}")
-                elif isinstance(row, Transaction):
-                    self.stdout.write(f"  - {describe_row(row)}")
+                elif isinstance(difference, Transaction):
+                    self.stdout.write(f"  - {describe_row(difference)}")
                 else:
-                    self.stdout.write(f"  + {describe_row(row)}")
+                    self.stdout.write(f"  + {describe_row(difference)}")
             if result.error:
                 failed += 1
                 self.stdout.write(f"  failed: {result.error}")

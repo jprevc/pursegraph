@@ -89,11 +89,11 @@ def suggestions_clearing_threshold() -> "QuerySet[Transaction]":
     )
 
 
-def accept_suggestions_clearing_threshold(pks: Iterable[int]) -> int:
-    """Accepts the suggestions of the Transactions `pks` that still clear the threshold, as `receive` would
+def accept_suggestions_clearing_threshold(transaction_pks: Iterable[int]) -> int:
+    """Accepts the suggestions of the Transactions `transaction_pks` that still clear the threshold, as `receive` would
     have (`source = categorizer`). Returns how many."""
     with transaction.atomic():
-        return _accept_clearing(Transaction.objects.filter(pk__in=pks))
+        return _accept_clearing(Transaction.objects.filter(pk__in=transaction_pks))
 
 
 def resuggest_queue() -> int:
@@ -176,7 +176,10 @@ def overview() -> Overview:
         askable_again=askable_again,
         ask_again_refusal=_ask_again_refusal(queued.count(), askable_again),
         bins=bins,
-        clearing={step: sum(c * 100 + 1e-9 >= step for c in sureness) for step in STEPS},
+        clearing={
+            step: sum(sureness_value * 100 + 1e-9 >= step for sureness_value in sureness)
+            for step in STEPS
+        },
     )
 
 
@@ -315,23 +318,30 @@ def _examples(candidate: Transaction) -> list[Example]:
         .order_by("merchant", "-date", "-id")
         .distinct("merchant")
     )
-    latest = Transaction.objects.filter(pk__in=[t.pk for t in latest_per_merchant.only("pk")])
+    latest = Transaction.objects.filter(
+        pk__in=[transaction.pk for transaction in latest_per_merchant.only("pk")]
+    )
     return [
-        Example(_direction(t), t.description, _detail(t), t.subcategory)
-        for t in latest.select_related("subcategory__category").order_by("-date", "-id")[
+        Example(
+            _direction(transaction),
+            transaction.description,
+            _detail(transaction),
+            transaction.subcategory,
+        )
+        for transaction in latest.select_related("subcategory__category").order_by("-date", "-id")[
             :MAX_EXAMPLES
         ]
-        if t.subcategory
+        if transaction.subcategory
     ]
 
 
-def _direction(t: Transaction) -> str:
-    return "in" if t.amount > 0 else "out"
+def _direction(transaction: Transaction) -> str:
+    return "in" if transaction.amount > 0 else "out"
 
 
-def _detail(t: Transaction) -> str:
-    raw = t.raw if isinstance(t.raw, dict) else {}
+def _detail(transaction: Transaction) -> str:
+    raw = transaction.raw if isinstance(transaction.raw, dict) else {}
     parts = [str(raw[key]).strip() for key in DETAIL_KEYS if raw.get(key)]
-    if t.counterparty_name and t.counterparty_name != t.description:
-        parts.insert(0, t.counterparty_name)
+    if transaction.counterparty_name and transaction.counterparty_name != transaction.description:
+        parts.insert(0, transaction.counterparty_name)
     return "; ".join(part for part in parts if part)

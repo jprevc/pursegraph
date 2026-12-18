@@ -102,12 +102,16 @@ def track(axis: Axis, ranges: list[DateRange], *, before: list[DateRange]) -> li
     """An Account's Coverage `ranges` from their first day to today: what was covered `before` this import, what it
     added, and the Gaps, the last of them since the last Statement."""
     covered = [
-        (DateRange(start, end), kind) for r in ranges for start, end, kind in _split(r, before)
+        (DateRange(start, end), kind)
+        for date_range in ranges
+        for start, end, kind in _split(date_range, before)
     ]
     missing = gaps(ranges, until=axis.today)
     stretches = [
-        _place(axis, r, kind)
-        for r, kind in sorted([*covered, *((g, "gap") for g in missing)], key=lambda s: s[0].start)
+        _place(axis, date_range, kind)
+        for date_range, kind in sorted(
+            [*covered, *((gap, "gap") for gap in missing)], key=lambda entry: entry[0].start
+        )
     ]
     if stretches and stretches[-1].is_gap and stretches[-1].range.end == axis.today:
         last = stretches[-1]
@@ -120,7 +124,7 @@ def _split(covered: DateRange, before: list[DateRange]) -> list[tuple[date, date
     runs: list[tuple[date, date, Kind]] = []
     day = covered.start
     while day <= covered.end:
-        kind: Kind = "covered" if any(day in r for r in before) else "new"
+        kind: Kind = "covered" if any(day in date_range for date_range in before) else "new"
         if runs and runs[-1][2] == kind:
             runs[-1] = (runs[-1][0], day, kind)
         else:
@@ -129,6 +133,6 @@ def _split(covered: DateRange, before: list[DateRange]) -> list[tuple[date, date
     return runs
 
 
-def _place(axis: Axis, r: DateRange, kind: Kind) -> Stretch:
-    left = axis.at(r.start)
-    return Stretch(r, kind, left, axis.at(r.end + ONE_DAY) - left)
+def _place(axis: Axis, date_range: DateRange, kind: Kind) -> Stretch:
+    left = axis.at(date_range.start)
+    return Stretch(date_range, kind, left, axis.at(date_range.end + ONE_DAY) - left)

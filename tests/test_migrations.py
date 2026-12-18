@@ -20,8 +20,8 @@ def migrate(targets: list[tuple[str, str]]) -> StateApps:
 
 
 def sources(apps: StateApps) -> list[tuple[str, str]]:
-    rows = apps.get_model("ledger", "Transaction").objects.order_by("description")
-    return list(rows.values_list("description", "source"))
+    transactions = apps.get_model("ledger", "Transaction").objects.order_by("description")
+    return list(transactions.values_list("description", "source"))
 
 
 @pytest.mark.django_db(transaction=True, serialized_rollback=True)

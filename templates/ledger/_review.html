@@ -73,7 +73,7 @@ Swapped in alone, it brings the page title and the sidebar's count too. {% endco
   {% if group.waiting %}
     <form class="decide-form" method="post" action="{% url 'review_decide' %}" hx-post="{% url 'review_decide' %}" hx-target="#review" hx-swap="outerHTML" data-action data-own-failure data-failed="{% translate "Couldn't save %(outcome)s. Nothing changed." %}" data-retry="{% translate 'Try again' %}">
       {% csrf_token %}
-      {% for pk in group.pks %}<input type="hidden" name="transaction" value="{{ pk }}">{% endfor %}
+      {% for pk in group.transaction_pks %}<input type="hidden" name="transaction" value="{{ pk }}">{% endfor %}
       {% if resolved %}<input type="hidden" name="resolved" value="1">{% endif %}
       {% if group.suggestion %}
       <div class="suggested">
@@ -143,14 +143,14 @@ Swapped in alone, it brings the page title and the sidebar's count too. {% endco
       <span aria-hidden="true">·</span>
       <form class="undo" method="post" action="{% url 'review_undo' %}" hx-post="{% url 'review_undo' %}" hx-target="#review" hx-swap="outerHTML" data-action data-own-failure data-failed="{% translate "Couldn't undo. Nothing changed." %}">
         {% csrf_token %}
-        {% for pk in group.pks %}<input type="hidden" name="transaction" value="{{ pk }}">{% endfor %}
+        {% for pk in group.transaction_pks %}<input type="hidden" name="transaction" value="{{ pk }}">{% endfor %}
         {% if resolved %}<input type="hidden" name="resolved" value="1">{% endif %}
         <button type="submit" class="link" data-busy-label="{% translate 'Undoing…' %}">{% translate "Undo" %}</button>
       </form>
       {% if t.source == "manual" and not t.counterpart_id and not t.is_split %}<span aria-hidden="true">·</span>
       <a href="{% url 'new_rule' %}?transaction={{ t.pk }}">{% blocktranslate with description=group.description %}Make a Rule for "{{ description }}"{% endblocktranslate %}</a>{% endif %}
       {% if n > 1 %}<span aria-hidden="true">·</span>
-      <a href="{% url 'transactions' %}?decided={{ group.pks|join:',' }}">{% translate "See them in Transactions" %}</a>{% endif %}
+      <a href="{% url 'transactions' %}?decided={{ group.transaction_pks|join:',' }}">{% translate "See them in Transactions" %}</a>{% endif %}
     </div>
     <div class="acts">
       {% if next_group %}

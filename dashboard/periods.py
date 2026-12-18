@@ -100,16 +100,16 @@ class Period:
     @classmethod
     def _read(cls, token: str) -> "Period | None":
         """Returns the Period a URL token names, or None when it names none."""
-        if m := re.fullmatch(r"(\d{4})-(0[1-9]|1[0-2])", token):
-            return cls.month(int(m[1]), int(m[2]))
-        if m := re.fullmatch(r"(\d{4})-Q([1-4])", token):
-            return cls.quarter(int(m[1]), int(m[2]))
-        if m := re.fullmatch(r"(\d{4})", token):
-            return cls.year(int(m[1]))
-        if m := re.fullmatch(r"last12-(\d{4})-(0[1-9]|1[0-2])", token):
-            return cls.last12(int(m[1]), int(m[2]))
-        if m := re.fullmatch(r"(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})", token):
-            first, last = sorted([date.fromisoformat(m[1]), date.fromisoformat(m[2])])
+        if match := re.fullmatch(r"(\d{4})-(0[1-9]|1[0-2])", token):
+            return cls.month(int(match[1]), int(match[2]))
+        if match := re.fullmatch(r"(\d{4})-Q([1-4])", token):
+            return cls.quarter(int(match[1]), int(match[2]))
+        if match := re.fullmatch(r"(\d{4})", token):
+            return cls.year(int(match[1]))
+        if match := re.fullmatch(r"last12-(\d{4})-(0[1-9]|1[0-2])", token):
+            return cls.last12(int(match[1]), int(match[2]))
+        if match := re.fullmatch(r"(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})", token):
+            first, last = sorted([date.fromisoformat(match[1]), date.fromisoformat(match[2])])
             return cls("custom", first, last)
         return None
 

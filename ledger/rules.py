@@ -52,11 +52,11 @@ def apply_to_existing(rule: Rule) -> tuple[int, "Pairing"]:
 
     with transaction.atomic():
         matches = overwritable_matches(rule)
-        pks = list(matches.values_list("pk", flat=True))
+        matched_pks = list(matches.values_list("pk", flat=True))
         count = _set_outcome(matches, rule)
         pairing = Pairing()
         if rule.subcategory_id is None:
-            pairing = pair(Transaction.objects.filter(pk__in=pks))
+            pairing = pair(Transaction.objects.filter(pk__in=matched_pks))
     return count, pairing
 
 
@@ -97,36 +97,43 @@ def preview(rule: Rule, *, chosen: bool = True, made_from: Transaction | None = 
     every match it may overwrite would change. `made_from` (Make a Rule's Transaction) comes first in its group."""
     if not rule.condition():
         return Preview(empty=True)
-    p = Preview()
+    result = Preview()
     matches = (
         Transaction.objects.filter(rule.condition())
         .select_related("account", "subcategory__category", "rule")
         .order_by("-date", "-pk")
     )
-    rules: dict[int, int] = {}
-    for t in matches:
+    change_counts: dict[int, int] = {}
+    for matched_transaction in matches:
         same = chosen and (
-            t.subcategory_id == rule.subcategory_id
+            matched_transaction.subcategory_id == rule.subcategory_id
             if rule.subcategory_id
-            else t.is_transfer and not t.subcategory_id
+            else matched_transaction.is_transfer and not matched_transaction.subcategory_id
         )
-        if not (t.is_unresolved or t.source in OVERWRITABLE):
-            (p.set_by_hand if chosen and t.source == Source.MANUAL and not same else p.keep).append(
-                t
-            )
+        if not (matched_transaction.is_unresolved or matched_transaction.source in OVERWRITABLE):
+            (
+                result.set_by_hand
+                if chosen and matched_transaction.source == Source.MANUAL and not same
+                else result.keep
+            ).append(matched_transaction)
         elif same:
-            p.already.append(t)
+            result.already.append(matched_transaction)
         else:
-            p.change.append(t)
-            if t.rule_id and t.rule_id != rule.pk:
-                rules[t.rule_id] = rules.get(t.rule_id, 0) + 1
-    p.taken_over = [(r, rules[r.pk]) for r in Rule.objects.filter(pk__in=rules)]
+            result.change.append(matched_transaction)
+            if matched_transaction.rule_id and matched_transaction.rule_id != rule.pk:
+                change_counts[matched_transaction.rule_id] = (
+                    change_counts.get(matched_transaction.rule_id, 0) + 1
+                )
+    result.taken_over = [
+        (displaced_rule, change_counts[displaced_rule.pk])
+        for displaced_rule in Rule.objects.filter(pk__in=change_counts)
+    ]
     if rule.pk:
-        p.shadowed = taken_above(rule)
+        result.shadowed = taken_above(rule)
     if made_from is not None:
-        for group in (p.change, p.set_by_hand, p.already, p.keep):
-            group.sort(key=lambda t: t.pk != made_from.pk)
-    return p
+        for group in (result.change, result.set_by_hand, result.already, result.keep):
+            group.sort(key=lambda matched_transaction: matched_transaction.pk != made_from.pk)
+    return result
 
 
 def taken_above(rule: Rule) -> list[tuple[Rule, int]]:
@@ -136,9 +143,9 @@ def taken_above(rule: Rule) -> list[tuple[Rule, int]]:
     for earlier in Rule.objects.all():
         if earlier.pk == rule.pk:
             break
-        n = matches.filter(earlier.condition()).count()
-        if n:
-            taken.append((earlier, n))
+        match_count = matches.filter(earlier.condition()).count()
+        if match_count:
+            taken.append((earlier, match_count))
         matches = matches.exclude(earlier.condition())
     return taken
 
@@ -148,21 +155,23 @@ def matched_span(description: str, contains: str) -> tuple[int, int] | None:
     if not contains.strip():
         return None
     folded, starts = "", []
-    for i, c in enumerate(description):
-        f = fold(c)
-        folded += f
-        starts += [i] * len(f)
-    at = folded.find(fold(contains.strip()))
-    if at < 0:
+    for i, character in enumerate(description):
+        folded_character = fold(character)
+        folded += folded_character
+        starts += [i] * len(folded_character)
+    match_start = folded.find(fold(contains.strip()))
+    if match_start < 0:
         return None
-    end = at + len(fold(contains.strip()))
-    return starts[at], starts[end - 1] + 1
+    end = match_start + len(fold(contains.strip()))
+    return starts[match_start], starts[end - 1] + 1
 
 
 def fold(text: str) -> str:
     """`text` without accents, in capitals, as a Rule's description condition compares it."""
     decomposed = unicodedata.normalize("NFKD", text)
-    return "".join(c for c in decomposed if not unicodedata.combining(c)).upper()
+    return "".join(
+        character for character in decomposed if not unicodedata.combining(character)
+    ).upper()
 
 
 def merchant_words(description: str) -> tuple[list[str], tuple[int, int] | None]:
@@ -174,12 +183,12 @@ def merchant_words(description: str) -> tuple[list[str], tuple[int, int] | None]
     head, star, tail = words[0].partition("*")
     if star and head and tail and fold(head) in PROCESSORS:
         words = [head, f"*{tail}", *words[1:]]
-    bare = [fold(w).strip("*.,-") for w in words]
+    bare = [fold(word).strip("*.,-") for word in words]
     first = 1 if len(words) > 1 and bare[0] in PROCESSORS else 0
     # At most two words, the second only while it is neither a number nor a town.
     second = first + 1
     named = second < len(words) and bare[second] and bare[second] not in TOWNS
-    if named and not any(c.isdigit() for c in words[second]):
+    if named and not any(character.isdigit() for character in words[second]):
         return words, (first, second)
     return words, (first, first)
 
@@ -203,7 +212,7 @@ def word_chips(description: str, contains: str) -> list[tuple[str, bool]]:
     """Make a Rule's word chips: the words of `description`, each with whether the condition `contains` uses it."""
     words, _suggested = merchant_words(description)
     run = run_of(words, contains)
-    return [(w, bool(run and run[0] <= i <= run[1])) for i, w in enumerate(words)]
+    return [(word, bool(run and run[0] <= i <= run[1])) for i, word in enumerate(words)]
 
 
 def places() -> dict[int, int]:
@@ -218,21 +227,21 @@ def place_at_top(rule: Rule) -> None:
     rule.save()
 
 
-def reorder(ids: list[int]) -> None:
-    """Puts the Rules in the order of `ids`; Rules missing from it follow in their current order."""
+def reorder(rule_ids: list[int]) -> None:
+    """Puts the Rules in the order of `rule_ids`; Rules missing from it follow in their current order."""
     rules = list(Rule.objects.all())
-    rank = {pk: i for i, pk in enumerate(ids)}
-    rules.sort(key=lambda r: rank.get(r.pk, len(ids)))
+    rank = {pk: i for i, pk in enumerate(rule_ids)}
+    rules.sort(key=lambda rule: rank.get(rule.pk, len(rule_ids)))
     _renumber(rules)
 
 
 def move(rule: Rule, direction: str) -> None:
     """Swaps `rule` with its neighbour in `direction` ("up" or "down")."""
     rules = list(Rule.objects.all())
-    i = rules.index(rule)
-    j = i - 1 if direction == "up" else i + 1
-    if 0 <= j < len(rules):
-        rules[i], rules[j] = rules[j], rules[i]
+    index = rules.index(rule)
+    neighbour_index = index - 1 if direction == "up" else index + 1
+    if 0 <= neighbour_index < len(rules):
+        rules[index], rules[neighbour_index] = rules[neighbour_index], rules[index]
         _renumber(rules)
 
 

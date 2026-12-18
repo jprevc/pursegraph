@@ -39,7 +39,7 @@ def test_the_dashboard_is_get_started_until_the_first_statement(admin_client: Cl
     )
     assert "<title>Get started · Pursegraph</title>" in page
     assert progress(page) == "1 of 4 done"
-    assert [s[0] for s in steps(page)] == ["done", "", "", "later"]
+    assert [step[0] for step in steps(page)] == ["done", "", "", "later"]
     assert steps(page)[0][1] == "Done: Pursegraph is installed and you are its first admin"
     assert steps(page)[1][1].startswith("2 Import a Statement Upload a bank Statement")
     assert "Any Member · usually their own bank Import" in steps(page)[1][1]
@@ -72,7 +72,7 @@ def test_inviting_is_done_once_a_second_active_member_exists(
     page = admin_client.get("/").content.decode()
 
     assert progress(page) == "2 of 4 done"
-    assert [s[0] for s in steps(page)] == ["done", "", "done", "later"]
+    assert [step[0] for step in steps(page)] == ["done", "", "done", "later"]
     assert '<a class="button" href="/members/">Invite</a>' not in page
 
 
@@ -90,7 +90,7 @@ def test_a_member_who_isnt_an_admin_doesnt_see_the_invite_step(logged_in_client:
     assert "Three steps to the first Dashboard." in page
     assert progress(page) == "1 of 3 done"
     assert "Invite the other Members" not in page
-    assert [s[1].split(" ", 1)[1][:18] for s in steps(page)][1:] == [
+    assert [step[1].split(" ", 1)[1][:18] for step in steps(page)][1:] == [
         "Import a Statement",
         "Sort the Review qu",
     ]
@@ -139,11 +139,11 @@ def test_get_started_is_the_current_item_on_the_dashboard(admin_client: Client) 
 def test_the_phone_tab_bar_in_setup_mode_has_get_started_import_and_more(
     admin_client: Client,
 ) -> None:
-    bar = tab_bar(admin_client.get("/").content.decode())
+    bar_html = tab_bar(admin_client.get("/").content.decode())
 
-    tabs = [text(label) for label in re.findall(r"<a[^>]*>(.*?)</a>", bar, re.S)]
+    tabs = [text(label) for label in re.findall(r"<a[^>]*>(.*?)</a>", bar_html, re.S)]
     assert tabs == ["Get started", "Import"]
-    assert 'popovertarget="more"' in bar
+    assert 'popovertarget="more"' in bar_html
     assert 'class="tabbar setup"' in admin_client.get("/").content.decode()
 
 

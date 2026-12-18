@@ -27,9 +27,9 @@ def test_sample_pdf_adds_up(path: Path) -> None:
         raise
 
     rows, totals = statement.rows, statement.printed_totals
-    assert statement.opening_balance + sum(r.amount for r in rows) == statement.closing_balance
+    assert statement.opening_balance + sum(row.amount for row in rows) == statement.closing_balance
     assert totals is not None  # every supported PDF prints its totals
-    assert totals.count_in in (None, sum(1 for r in rows if r.amount > 0))
-    assert totals.count_out in (None, sum(1 for r in rows if r.amount < 0))
-    assert totals.money_in == sum((r.amount for r in rows if r.amount > 0), Decimal(0))
-    assert totals.money_out == -sum((r.amount for r in rows if r.amount < 0), Decimal(0))
+    assert totals.count_in in (None, sum(1 for row in rows if row.amount > 0))
+    assert totals.count_out in (None, sum(1 for row in rows if row.amount < 0))
+    assert totals.money_in == sum((row.amount for row in rows if row.amount > 0), Decimal(0))
+    assert totals.money_out == -sum((row.amount for row in rows if row.amount < 0), Decimal(0))

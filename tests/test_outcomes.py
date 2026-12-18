@@ -137,7 +137,11 @@ def _bulk(
 ) -> Response:
     return client.post(
         "/transactions/bulk/",
-        {"transaction": [transaction_id(d) for d in descriptions], "outcome": outcome, **extra},
+        {
+            "transaction": [transaction_id(description) for description in descriptions],
+            "outcome": outcome,
+            **extra,
+        },
         follow=True,
     )
 

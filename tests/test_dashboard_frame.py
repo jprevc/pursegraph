@@ -41,7 +41,9 @@ def test_every_view_is_titled_dashboard(
 ) -> None:
     page = logged_in_client.get(url, headers=headers).content.decode()
 
-    assert [text(h) for h in re.findall(r"<h1[^>]*>(.*?)</h1>", page, re.S)] == ["Dashboard"]
+    assert [text(heading) for heading in re.findall(r"<h1[^>]*>(.*?)</h1>", page, re.S)] == [
+        "Dashboard"
+    ]
 
 
 def tiles(page: str) -> list[tuple[str, ...]]:
@@ -118,7 +120,7 @@ def test_the_drill_down_is_a_card_titled_by_its_category_and_period(
     card = re.search(r'<section class="panel drill-card" ([^>]*)>', page)
     assert card and f'data-mark="{food.pk}"' in card[1]
     assert f'style="--hue: var(--cat-{(food.pk - 1) % 10})"' in card[1]
-    assert [text(h) for h in re.findall(r"<h2[^>]*>(.*?)</h2>", shown(page), re.S)] == [
+    assert [text(heading) for heading in re.findall(r"<h2[^>]*>(.*?)</h2>", shown(page), re.S)] == [
         "Food · September 2026"
     ]
     assert re.search(
@@ -137,7 +139,7 @@ def test_a_drill_down_into_another_views_mark_is_titled_by_its_label(
         logged_in_client, "/cashflow/transactions/", {"period": "2026-Q3", "key": "2026-09"}
     ).content.decode()
 
-    assert [text(h) for h in re.findall(r"<h2[^>]*>(.*?)</h2>", shown(page), re.S)] == [
+    assert [text(heading) for heading in re.findall(r"<h2[^>]*>(.*?)</h2>", shown(page), re.S)] == [
         "Sep 2026 · Q3 2026"
     ]
     card = re.search(r"<section[^>]*>", page)

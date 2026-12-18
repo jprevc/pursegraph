@@ -108,7 +108,7 @@ def test_reuploading_the_same_file_is_rejected(logged_in_client: Client) -> None
     assert "Not imported" not in page
     assert "Second" not in logged_in_client.get("/import/").content.decode()
     rows = transaction_rows(logged_in_client.get("/transactions/").content.decode())
-    assert [description for _d, _a, description, _x in rows].count("Hiša kave") == 1
+    assert [description for _date, _account, description, _amount in rows].count("Hiša kave") == 1
 
 
 def test_statement_whose_balances_dont_add_up_is_rejected_with_a_diagnosis(
@@ -211,7 +211,9 @@ def test_import_into_an_existing_revolut_account(logged_in_client: Client, membe
 
     assert "New: 1–11 Jun 2026" in board_row(response.content.decode(), "Bor's Revolut")
     page = logged_in_client.get("/transactions/").content.decode()
-    assert {account for _d, account, _t, _x in transaction_rows(page)} == {"Bor's Revolut"}
+    assert {account for _date, account, _description, _amount in transaction_rows(page)} == {
+        "Bor's Revolut"
+    }
 
 
 def test_statement_bank_must_match_the_account_bank(

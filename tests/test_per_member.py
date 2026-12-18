@@ -74,12 +74,15 @@ def test_the_chart_stacks_each_members_categories(
 
     chart = view_chart(page, "per_member")
     assert chart["members"] == ["ana", "marko", "Joint"]
-    assert [(s["name"], [p["value"] for p in s["data"]]) for s in chart["segments"]] == [
+    assert [
+        (segment["name"], [point["value"] for point in segment["data"]])
+        for segment in chart["segments"]
+    ] == [
         ("Food", [80, 40, 60]),
         ("Shopping", [70, 0, 0]),
         ("Awaiting review", [12.3, 0, 0]),
     ]
-    assert [p["key"] for p in chart["segments"][0]["data"]] == [
+    assert [point["key"] for point in chart["segments"][0]["data"]] == [
         f"{ana}:{food}",
         f"{marko}:{food}",
         f"joint:{food}",
@@ -117,8 +120,8 @@ def test_a_category_netting_to_a_refund_draws_a_negative_segment(
     page = logged_in_client.get("/per-member/", {"period": "2026-09"}).content.decode()
 
     segments = {
-        s["name"]: [p["value"] for p in s["data"]]
-        for s in view_chart(page, "per_member")["segments"]
+        segment["name"]: [point["value"] for point in segment["data"]]
+        for segment in view_chart(page, "per_member")["segments"]
     }
     assert segments["Shopping"] == [-130, 0, 0]
     assert view_table(page)[0] == ["ana", f"−37,70{EUR}"]

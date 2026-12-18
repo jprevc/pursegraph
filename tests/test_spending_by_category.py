@@ -37,7 +37,7 @@ def household(member: Member) -> None:
     restaurants = subcategory("Food", "Restaurants & cafés")
     shopping = subcategory("Shopping", "Other")
     salary = subcategory("Income", "Salary")
-    rows = [
+    seeded_transactions = [
         (current, date(2026, 9, 1), "-80.00", "Mercator", groceries, False),
         (current, date(2026, 9, 5), "-40.50", "Gostilna", restaurants, False),
         (current, date(2026, 9, 9), "-100.00", "Shoe shop", shopping, False),
@@ -50,7 +50,7 @@ def household(member: Member) -> None:
         (current, date(2026, 8, 31), "-999.00", "August groceries", groceries, False),
         (current, date(2026, 10, 1), "-777.00", "October groceries", groceries, False),
     ]
-    for account, day, amount, description, outcome, is_transfer in rows:
+    for account, day, amount, description, outcome, is_transfer in seeded_transactions:
         Transaction.objects.create(
             account=account,
             date=day,
@@ -87,8 +87,8 @@ def chart_data(page: str) -> JsonObject:
 
 
 def drill_rows(client: Client, params: Params) -> list[str]:
-    rows = transaction_rows(client.get("/spending/transactions/", params).content.decode())
-    return [description for _date, _account, description, _amount in rows]
+    drilled_rows = transaction_rows(client.get("/spending/transactions/", params).content.decode())
+    return [description for _date, _account, description, _amount in drilled_rows]
 
 
 def test_dashboard_lands_on_spending_by_category_for_the_last_complete_month(
@@ -171,7 +171,7 @@ def test_the_chart_shows_the_same_numbers_as_the_table(
     page = logged_in_client.get("/spending/", {"period": "2026-09"}).content.decode()
 
     data = chart_data(page)
-    assert [(s["name"], s["value"]) for s in data["segments"]] == [
+    assert [(segment["name"], segment["value"]) for segment in data["segments"]] == [
         ("Food", 120.5),
         ("Shopping", 70.0),
         ("Awaiting review", 12.3),
@@ -329,7 +329,7 @@ def test_the_chart_marks_carry_their_drill_down_address(
 
     data = chart_data(page)
     assert data["drill"] == "/spending/transactions/?period=2026-09&category="
-    assert [s["key"] for s in data["segments"]] == [
+    assert [segment["key"] for segment in data["segments"]] == [
         str(food.pk),
         str(subcategory("Shopping", "Other").category.pk),
         "awaiting",

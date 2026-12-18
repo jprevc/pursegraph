@@ -13,7 +13,7 @@ SEPTEMBER = DateRange(date(2026, 9, 1), date(2026, 9, 30))
 
 
 def kinds(stretches: list[Stretch]) -> list[tuple[str, DateRange]]:
-    return [(s.kind, s.range) for s in stretches]
+    return [(stretch.kind, stretch.range) for stretch in stretches]
 
 
 def test_a_track_is_its_covered_stretches_and_gaps_up_to_today() -> None:
@@ -25,7 +25,7 @@ def test_a_track_is_its_covered_stretches_and_gaps_up_to_today() -> None:
         ("covered", AUGUST),
         ("gap", DateRange(date(2026, 9, 1), TODAY)),
     ]
-    assert [s.since_last_statement for s in stretches] == [False, False, False, True]
+    assert [stretch.since_last_statement for stretch in stretches] == [False, False, False, True]
 
 
 def test_the_stretch_this_import_added_is_new() -> None:
@@ -83,7 +83,7 @@ def test_a_gap_of_whole_months_is_labelled_by_its_months_else_by_its_days() -> N
 def test_the_axis_marks_quarters_and_names_the_year_at_january() -> None:
     axis = Axis(date(2025, 2, 10), TODAY)
 
-    assert [(t.label, t.is_year) for t in axis.ticks()] == [
+    assert [(tick.label, tick.is_year) for tick in axis.ticks()] == [
         ("Apr", False),
         ("Jul", False),
         ("Oct", False),
@@ -97,7 +97,7 @@ def test_the_axis_marks_quarters_and_names_the_year_at_january() -> None:
 def test_each_stretch_says_what_it_is() -> None:
     stretches = track(Axis(JUNE.start, TODAY), [JUNE, SEPTEMBER], before=[JUNE])
 
-    assert [s.said for s in stretches] == [
+    assert [stretch.said for stretch in stretches] == [
         "Covered 1–30 Jun 2026",
         "Gap 1 Jul – 31 Aug 2026",
         "Covered by this import 1–30 Sep 2026",

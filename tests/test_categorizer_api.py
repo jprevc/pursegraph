@@ -51,7 +51,7 @@ class Api:
 
 
 @pytest.fixture
-def api(client: Client, secret: str) -> Api:
+def categorizer_api(client: Client, secret: str) -> Api:
     return Api(client, secret)
 
 
@@ -88,7 +88,7 @@ def test_a_token_reaches_nothing_but_the_api(client: Client, secret: str) -> Non
 
 
 def test_fetching_returns_the_waiting_transactions_with_what_a_prompt_needs(
-    api: Api, logged_in_client: Client
+    categorizer_api: Api, logged_in_client: Client
 ) -> None:
     make_transaction("Corner Shop", "-12.30", raw={"purpose": "Weekly shop"})
     make_transaction("Plača", "1500.00")
@@ -97,9 +97,12 @@ def test_fetching_returns_the_waiting_transactions_with_what_a_prompt_needs(
     )
     make_transaction("Already asked", confidence=0)
 
-    body = api.fetch().json()
+    body = categorizer_api.fetch().json()
 
-    assert [t["description"] for t in body["transactions"]] == ["Corner Shop", "Plača"]
+    assert [transaction["description"] for transaction in body["transactions"]] == [
+        "Corner Shop",
+        "Plača",
+    ]
     corner, salary = body["transactions"]
     assert corner == {
         "id": transaction_id("Corner Shop"),
@@ -122,26 +125,26 @@ def test_fetching_returns_the_waiting_transactions_with_what_a_prompt_needs(
     ]
 
 
-def test_fetching_claims_nothing_and_stops_at_the_limit(api: Api) -> None:
+def test_fetching_claims_nothing_and_stops_at_the_limit(categorizer_api: Api) -> None:
     for description in ("A", "B", "C"):
         make_transaction(description)
 
-    first = api.fetch(limit=2).json()["transactions"]
-    again = api.fetch(limit=2).json()["transactions"]
+    first = categorizer_api.fetch(limit=2).json()["transactions"]
+    again = categorizer_api.fetch(limit=2).json()["transactions"]
 
-    assert [t["description"] for t in first] == ["A", "B"]
+    assert [transaction["description"] for transaction in first] == ["A", "B"]
     assert again == first
 
 
 @pytest.mark.parametrize("limit", ["0", "201", "ten", "-1", "²"])
-def test_a_bad_limit_is_a_400(api: Api, limit: str) -> None:
-    assert api.fetch(limit=limit).status_code == 400
+def test_a_bad_limit_is_a_400(categorizer_api: Api, limit: str) -> None:
+    assert categorizer_api.fetch(limit=limit).status_code == 400
 
 
-def test_a_confident_suggestion_sets_the_outcome(api: Api) -> None:
+def test_a_confident_suggestion_sets_the_outcome(categorizer_api: Api) -> None:
     make_transaction("Corner Shop")
 
-    response = api.send(
+    response = categorizer_api.send(
         "Corner Shop", {"subcategory": subcategory_id("Food", "Groceries"), "confidence": 0.95}
     )
 
@@ -151,15 +154,15 @@ def test_a_confident_suggestion_sets_the_outcome(api: Api) -> None:
         subcategory_id("Food", "Groceries"),
         Source.CATEGORIZER,
     )
-    assert api.fetch().json()["transactions"] == []
+    assert categorizer_api.fetch().json()["transactions"] == []
 
 
 def test_a_less_sure_suggestion_waits_in_the_review_queue(
-    api: Api, logged_in_client: Client
+    categorizer_api: Api, logged_in_client: Client
 ) -> None:
     make_transaction("Corner Shop")
 
-    response = api.send(
+    response = categorizer_api.send(
         "Corner Shop", {"subcategory": subcategory_id("Food", "Groceries"), "confidence": 0.5}
     )
 
@@ -167,24 +170,26 @@ def test_a_less_sure_suggestion_waits_in_the_review_queue(
     corner = Transaction.objects.get(description="Corner Shop")
     assert corner.is_unresolved
     assert corner.pending_suggestion_id == subcategory_id("Food", "Groceries")
-    assert api.fetch().json()["transactions"] == []
+    assert categorizer_api.fetch().json()["transactions"] == []
 
 
-def test_the_auto_accept_threshold_applies(api: Api) -> None:
+def test_the_auto_accept_threshold_applies(categorizer_api: Api) -> None:
     Setting.put(Setting.AUTO_ACCEPT_THRESHOLD, "0.50")
     make_transaction("Corner Shop")
 
-    response = api.send(
+    response = categorizer_api.send(
         "Corner Shop", {"subcategory": subcategory_id("Food", "Groceries"), "confidence": 0.5}
     )
 
     assert response.json() == {"stored": True, "accepted": True}
 
 
-def test_no_suggestion_is_stored_so_the_transaction_isnt_handed_out_again(api: Api) -> None:
+def test_no_suggestion_is_stored_so_the_transaction_isnt_handed_out_again(
+    categorizer_api: Api,
+) -> None:
     make_transaction("Corner Shop")
 
-    response = api.send("Corner Shop", {"subcategory": None})
+    response = categorizer_api.send("Corner Shop", {"subcategory": None})
 
     assert response.json() == {"stored": True, "accepted": False}
     corner = Transaction.objects.get(description="Corner Shop")
@@ -193,14 +198,16 @@ def test_no_suggestion_is_stored_so_the_transaction_isnt_handed_out_again(api: A
         None,
         0,
     )
-    assert api.fetch().json()["transactions"] == []
+    assert categorizer_api.fetch().json()["transactions"] == []
 
 
-def test_the_first_suggestion_wins(api: Api) -> None:
+def test_the_first_suggestion_wins(categorizer_api: Api) -> None:
     make_transaction("Corner Shop")
-    api.send("Corner Shop", {"subcategory": subcategory_id("Food", "Groceries"), "confidence": 0.5})
+    categorizer_api.send(
+        "Corner Shop", {"subcategory": subcategory_id("Food", "Groceries"), "confidence": 0.5}
+    )
 
-    response = api.send(
+    response = categorizer_api.send(
         "Corner Shop",
         {"subcategory": subcategory_id("Food", "Restaurants & cafés"), "confidence": 0.99},
     )
@@ -213,12 +220,12 @@ def test_the_first_suggestion_wins(api: Api) -> None:
     )
 
 
-def test_a_suggestion_for_a_resolved_transaction_is_ignored(api: Api) -> None:
+def test_a_suggestion_for_a_resolved_transaction_is_ignored(categorizer_api: Api) -> None:
     make_transaction(
         "Corner Shop", subcategory_id=subcategory_id("Food", "Groceries"), source=Source.MANUAL
     )
 
-    response = api.send(
+    response = categorizer_api.send(
         "Corner Shop",
         {"subcategory": subcategory_id("Food", "Restaurants & cafés"), "confidence": 0.99},
     )
@@ -232,16 +239,20 @@ def test_a_suggestion_for_a_resolved_transaction_is_ignored(api: Api) -> None:
     )
 
 
-def test_an_unknown_or_deleted_subcategory_is_rejected(api: Api, admin_client: Client) -> None:
+def test_an_unknown_or_deleted_subcategory_is_rejected(
+    categorizer_api: Api, admin_client: Client
+) -> None:
     make_transaction("Corner Shop")
     cafes = subcategory_id("Food", "Restaurants & cafés")
     admin_client.post(f"/subcategories/{cafes}/delete/")
 
     for unknown in (cafes, 999999):
-        response = api.send("Corner Shop", {"subcategory": unknown, "confidence": 0.5})
+        response = categorizer_api.send("Corner Shop", {"subcategory": unknown, "confidence": 0.5})
         assert response.status_code == 400
         assert "error" in response.json()
-    assert [t["description"] for t in api.fetch().json()["transactions"]] == ["Corner Shop"]
+    assert [
+        transaction["description"] for transaction in categorizer_api.fetch().json()["transactions"]
+    ] == ["Corner Shop"]
 
 
 @pytest.mark.parametrize(
@@ -258,17 +269,17 @@ def test_an_unknown_or_deleted_subcategory_is_rejected(api: Api, admin_client: C
         {"subcategory": 1, "confidence": "0.5"},
     ],
 )
-def test_a_malformed_body_is_a_400(api: Api, body: str | dict[str, object]) -> None:
+def test_a_malformed_body_is_a_400(categorizer_api: Api, body: str | dict[str, object]) -> None:
     make_transaction("Corner Shop")
 
-    response = api.send("Corner Shop", body)
+    response = categorizer_api.send("Corner Shop", body)
 
     assert response.status_code == 400
     assert Transaction.objects.get(description="Corner Shop").confidence is None
 
 
 def test_a_suggestion_for_an_unknown_transaction_is_a_404(
-    api: Api, client: Client, secret: str
+    categorizer_api: Api, client: Client, secret: str
 ) -> None:
     response = client.post(
         f"{WAITING}999999/suggestion/",
@@ -281,7 +292,7 @@ def test_a_suggestion_for_an_unknown_transaction_is_a_404(
 
 
 def test_a_revoked_token_gets_401(
-    api: Api, admin_client: Client, client: Client, secret: str
+    categorizer_api: Api, admin_client: Client, client: Client, secret: str
 ) -> None:
     make_transaction("Corner Shop")
     page = admin_client.get("/api-and-webhooks/").content.decode()
@@ -292,14 +303,16 @@ def test_a_revoked_token_gets_401(
 
     admin_client.post(revoke[1])
 
-    assert api.fetch().status_code == 401
-    assert api.send("Corner Shop", {"subcategory": None}).status_code == 401
+    assert categorizer_api.fetch().status_code == 401
+    assert categorizer_api.send("Corner Shop", {"subcategory": None}).status_code == 401
     assert Transaction.objects.get(description="Corner Shop").confidence is None
 
 
-def test_the_oldest_transactions_come_first(api: Api) -> None:
+def test_the_oldest_transactions_come_first(categorizer_api: Api) -> None:
     make_transaction("Newer")
     older = make_transaction("Older")
     Transaction.objects.filter(pk=older.pk).update(date=date(2026, 1, 1))
 
-    assert [t["description"] for t in api.fetch().json()["transactions"]] == ["Older", "Newer"]
+    assert [
+        transaction["description"] for transaction in categorizer_api.fetch().json()["transactions"]
+    ] == ["Older", "Newer"]

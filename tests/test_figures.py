@@ -134,10 +134,10 @@ def test_the_browser_formats_amounts_exactly_as_the_server_does() -> None:
     )
 
     assert shown == {
-        "money": [figures.money(v) for v in AMOUNTS],
-        "moneyWhole": [figures.money_whole(v) for v in AMOUNTS],
-        "moneySigned": [figures.money_signed(v) for v in AMOUNTS],
-        "share": [figures.share(v) for v in SHARES],
+        "money": [figures.money(value) for value in AMOUNTS],
+        "moneyWhole": [figures.money_whole(value) for value in AMOUNTS],
+        "moneySigned": [figures.money_signed(value) for value in AMOUNTS],
+        "share": [figures.share(value) for value in SHARES],
     }
 
 

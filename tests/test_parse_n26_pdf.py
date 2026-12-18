@@ -29,7 +29,8 @@ def test_n26_rows() -> None:
     rows = parse_pdf_text(FIXTURE).rows
 
     assert [
-        (r.date, r.amount, r.description, r.counterparty_name, r.counterparty_iban) for r in rows
+        (row.date, row.amount, row.description, row.counterparty_name, row.counterparty_iban)
+        for row in rows
     ] == [
         (date(2026, 9, 2), Decimal("-12.40"), "ZABEC MARKET", "ZABEC MARKET", ""),
         (date(2026, 9, 5), Decimal("1250.00"), "Ana Novak", "Ana Novak", "SI56020100001234582"),
@@ -45,13 +46,15 @@ def test_n26_rows() -> None:
         (date(2026, 9, 22), Decimal("-10.00"), "N26", "N26", ""),
         (date(2026, 9, 23), Decimal("-0.44"), "EasyPark SI", "EasyPark SI", ""),
     ]
-    assert all(r.running_balance is None and r.reference == "" for r in rows)
+    assert all(row.running_balance is None and row.reference == "" for row in rows)
 
 
 def test_n26_keeps_its_category_line_purpose_and_value_date_in_raw() -> None:
     rows = parse_pdf_text(FIXTURE).rows
 
-    assert [(r.raw["n26_category"], r.raw["purpose"], r.raw["value_date"]) for r in rows] == [
+    assert [
+        (row.raw["n26_category"], row.raw["purpose"], row.raw["value_date"]) for row in rows
+    ] == [
         ("Mastercard • Groceries", "", "2026-09-01"),
         ("Incoming Transfers", "Placa september", "2026-09-05"),
         ("Mastercard • Car", "", "2026-09-07"),

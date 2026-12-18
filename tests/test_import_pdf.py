@@ -112,7 +112,7 @@ def test_a_known_iban_imports_straight_into_its_account(
     assert "New: 1–30 Sep 2026" in board_row(page, "Joint Sparkasse")
     assert "Choose the Account" not in page
     rows = transaction_rows(logged_in_client.get("/transactions/").content.decode())
-    assert "Joint Sparkasse" in {account for _d, account, _t, _x in rows}
+    assert "Joint Sparkasse" in {account for _date, account, _description, _amount in rows}
 
 
 def test_picking_an_existing_account_for_an_unknown_iban_adds_the_iban_to_it(

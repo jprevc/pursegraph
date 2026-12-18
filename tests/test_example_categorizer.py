@@ -296,4 +296,6 @@ def test_it_uses_only_the_standard_library() -> None:
     imported = modules_imported("import runpy; runpy.run_path(sys.argv[1])", EXAMPLE)
 
     added = imported - modules_imported("pass")
-    assert {m for m in added if m.split(".")[0] not in sys.stdlib_module_names} == set()
+    assert {
+        module for module in added if module.split(".")[0] not in sys.stdlib_module_names
+    } == set()

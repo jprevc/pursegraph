@@ -118,7 +118,7 @@ class Choice:
     direction: str = ""
     least: Decimal | None = None
     most: Decimal | None = None
-    q: str = ""
+    search_text: str = ""
     decided: tuple[int, ...] = ()
     sort: str = ""
     # Carried along untouched: the Dashboard's period and filters for the sidebar's links (`dashboard`), and the
@@ -147,7 +147,7 @@ class Choice:
             direction=direction if direction in (OUT, IN) else "",
             least=_amount(params.get("min", "")),
             most=_amount(params.get("max", "")),
-            q=params.get("q", "").strip(),
+            search_text=params.get("q", "").strip(),
             decided=_ids(params.get("decided", "")),
             sort=sort if sort in SORTS and sort != NEWEST else "",
             dashboard=params.get("dashboard", ""),
@@ -167,7 +167,7 @@ class Choice:
             ("dir", self.direction),
             ("min", "" if self.least is None else str(self.least)),
             ("max", "" if self.most is None else str(self.most)),
-            ("q", self.q),
+            ("q", self.search_text),
             ("decided", ",".join(map(str, self.decided))),
             ("sort", self.sort),
             ("dashboard", self.dashboard),
@@ -202,7 +202,13 @@ class Choice:
                 Q(date__gte=self.period.start, date__lte=self.period.end) if self.period else Q()
             ),
             "member": (
-                Q(account__in=[a for a, b in self.bucket_of_account.items() if b == member])
+                Q(
+                    account__in=[
+                        account
+                        for account, bucket in self.bucket_of_account.items()
+                        if bucket == member
+                    ]
+                )
                 if member
                 else Q()
             ),
@@ -213,25 +219,25 @@ class Choice:
 
     def condition(self, *, without: str = "") -> Q:
         """The chosen Transactions; `without` one facet, to count its options with the others held."""
-        q = Q()
+        combined = Q()
         for name, condition in self._facets.items():
             if name != without:
-                q &= condition
+                combined &= condition
         if self.direction:
-            q &= Q(amount__lt=0) if self.direction == OUT else Q(amount__gt=0)
+            combined &= Q(amount__lt=0) if self.direction == OUT else Q(amount__gt=0)
         if self.least is not None:
-            q &= Q(amount__lte=-self.least) | Q(amount__gte=self.least)
+            combined &= Q(amount__lte=-self.least) | Q(amount__gte=self.least)
         if self.most is not None:
-            q &= Q(amount__gte=-self.most, amount__lte=self.most)
-        if self.q:
-            q &= (
-                Q(description__unaccent__icontains=self.q)
-                | Q(counterparty_name__unaccent__icontains=self.q)
-                | Q(reference__unaccent__icontains=self.q)
+            combined &= Q(amount__gte=-self.most, amount__lte=self.most)
+        if self.search_text:
+            combined &= (
+                Q(description__unaccent__icontains=self.search_text)
+                | Q(counterparty_name__unaccent__icontains=self.search_text)
+                | Q(reference__unaccent__icontains=self.search_text)
             )
         if self.decided:
-            q &= Q(pk__in=self.decided)
-        return q
+            combined &= Q(pk__in=self.decided)
+        return combined
 
 
 def _subcategories(outcome: str) -> Q | None:
@@ -256,7 +262,7 @@ def _outcome_condition(outcome: str) -> Q:
     return counts_in(subcategories) if subcategories else Q()
 
 
-def rows(choice: Choice) -> QuerySet[Transaction]:
+def choice_transactions(choice: Choice) -> QuerySet[Transaction]:
     """The chosen Transactions in the chosen sort order, each with what it counts in the chosen Category or
     Subcategory (`TransactionQuerySet.with_counted`)."""
     return (
@@ -353,7 +359,7 @@ class Option:
     pick: str
     dot: str = ""
     note: str = ""
-    sub: bool = False
+    is_subcategory: bool = False
     # Where focus can find it again after a swap.
     key: str = ""
 
@@ -374,7 +380,7 @@ class Group:
     @property
     def chosen_option(self) -> Option | None:
         """The option chosen, unless it is the Any one."""
-        return next((o for o in self.options[1:] if o.chosen), None)
+        return next((option for option in self.options[1:] if option.chosen), None)
 
 
 @dataclass(frozen=True)
@@ -496,7 +502,7 @@ def rail(choice: Choice, counts: dict[str, dict[str, int]], total: int) -> list[
 
     accounts_chosen = choice.filters.accounts
     account_options = _options(
-        [(str(a.pk), a.name) for a in accounts],
+        [(str(account.pk), account.name) for account in accounts],
         str(next(iter(accounts_chosen))) if len(accounts_chosen) == 1 else "",
         counts["account"],
     )
@@ -509,7 +515,10 @@ def rail(choice: Choice, counts: dict[str, dict[str, int]], total: int) -> list[
     ]
     for category in Category.objects.prefetch_related("subcategories"):
         value = f"category-{category.pk}"
-        subcategories = [(f"subcategory-{s.pk}", s.name) for s in category.subcategories.all()]
+        subcategories = [
+            (f"subcategory-{subcategory.pk}", subcategory.name)
+            for subcategory in category.subcategories.all()
+        ]
         opened = choice.outcome == value or choice.outcome in dict(subcategories)
         outcome_options += _options(
             [(value, category.name)], choice.outcome, counts["outcome"], dot=hue(category.pk)
@@ -517,14 +526,17 @@ def rail(choice: Choice, counts: dict[str, dict[str, int]], total: int) -> list[
         if opened:
             # Picking the chosen Subcategory again goes back to its Category.
             outcome_options += [
-                replace(o, pick=value if o.chosen else o.pick, sub=True)
-                for o in _options(subcategories, choice.outcome, counts["outcome"])
+                replace(option, pick=value if option.chosen else option.pick, is_subcategory=True)
+                for option in _options(subcategories, choice.outcome, counts["outcome"])
             ]
 
     source_options = [
-        replace(o, note=str(DECIDED_BY[Source(o.key)][1]))
-        for o in _options(
-            [(s.value, str(label)) for s, (label, _note) in DECIDED_BY.items()],
+        replace(option, note=str(DECIDED_BY[Source(option.key)][1]))
+        for option in _options(
+            [
+                (decided_by_source.value, str(label))
+                for decided_by_source, (label, _note) in DECIDED_BY.items()
+            ],
             choice.source,
             counts["source"],
         )
@@ -585,9 +597,11 @@ def named(choice: Choice, groups: list[Group]) -> list[str]:
     names = []
     for group in groups:
         chosen = group.chosen_option
-        if chosen and chosen.sub:
+        if chosen and chosen.is_subcategory:
             category = next(
-                o for o in reversed(group.options[: group.options.index(chosen)]) if not o.sub
+                option
+                for option in reversed(group.options[: group.options.index(chosen)])
+                if not option.is_subcategory
             )
             names.append(f"{category.label} › {chosen.label}")
         elif chosen and group.param == "source":

@@ -88,7 +88,8 @@ def test_lowering_the_threshold_offers_the_suggestions_that_now_clear_it(
 
     assert response.status_code == 302
     corner, hisa, cevljar = (
-        Transaction.objects.get(description=d) for d in ("Corner Shop", "Hiša kave", "Čevljar")
+        Transaction.objects.get(description=description)
+        for description in ("Corner Shop", "Hiša kave", "Čevljar")
     )
     assert (corner.subcategory_id, corner.source) == (
         subcategory_id("Food", "Groceries"),
