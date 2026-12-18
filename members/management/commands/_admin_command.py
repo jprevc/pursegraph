@@ -15,7 +15,7 @@ class AdminCommand(BaseCommand):
     """Shared shape of the shell-only admin commands: one username, a new password, an active admin at the end."""
 
     def add_arguments(self, parser):
-        parser.add_argument("username")
+        parser.add_argument("username", help="Username of the Member to make an active admin.")
         parser.add_argument(
             "--noinput",
             action="store_true",
