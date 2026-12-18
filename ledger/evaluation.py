@@ -1,15 +1,19 @@
-"""Freezes the gold labels into a versioned labelled set, for scoring a Categorizer offline."""
+"""Freezes the gold labels into a versioned labelled set, and scores a Categorizer against it offline."""
 
 import hashlib
+import importlib.util
 import json
-from dataclasses import asdict, dataclass, fields
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import Literal, TypedDict
 
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db.models import QuerySet
 from django.utils import timezone
+from pydantic import BaseModel
 
 from ledger.models import Source, Subcategory, Transaction
 from ledger.suggestions import detail
@@ -18,8 +22,7 @@ VERSION = 1
 SPLIT_RULE = "dev: date < split_date; test: date >= split_date"
 
 
-@dataclass(frozen=True)
-class FrozenTransaction:
+class FrozenTransaction(BaseModel):
     """One gold label, as a line of `labelled.jsonl`: the Transaction's id, booking date, signed amount,
     description and counterparty, the Subcategory a Member chose, the Categorizer's earlier Suggestion and its
     confidence (None when there was none), and `detail` as the Categorizer API sends it."""
@@ -35,8 +38,7 @@ class FrozenTransaction:
     detail: str
 
 
-@dataclass(frozen=True)
-class FrozenSubcategory:
+class FrozenSubcategory(BaseModel):
     """One Subcategory a Categorizer may choose, as an entry of `subcategories.json`: its Category's name, its
     own name, its id, and whether it is its Category's catch-all."""
 
@@ -44,15 +46,6 @@ class FrozenSubcategory:
     name: str
     id: int
     is_catch_all: bool
-
-    def to_json(self) -> dict[str, str | int | bool]:
-        """Returns the entry as it is written to `subcategories.json`."""
-        return {
-            "category__name": self.category_name,
-            "name": self.name,
-            "id": self.id,
-            "is_catch_all": self.is_catch_all,
-        }
 
 
 @dataclass(frozen=True)
@@ -64,8 +57,7 @@ class SplitCounts:
     test: int
 
 
-@dataclass(frozen=True)
-class Manifest:
+class Manifest(BaseModel):
     """What a frozen set is, as `manifest.json`: its format version, split date, record fields, the day it was
     frozen, the dump it came from, the gold query and split rule, its counts, and the SHA-256 of each data
     file."""
@@ -82,7 +74,52 @@ class Manifest:
     subcategories_hash: str
 
 
-FIELDS = [field.name for field in fields(FrozenTransaction)]
+FIELDS = list(FrozenTransaction.model_fields.keys())
+
+Split = Literal["dev", "test"]
+
+
+@dataclass(frozen=True)
+class LabelledSet:
+    """A frozen set read back from its folder: its manifest, its gold labels in booking order, and the
+    Subcategories a Categorizer may choose from."""
+
+    manifest: Manifest
+    transactions: list[FrozenTransaction]
+    subcategories: list[FrozenSubcategory]
+
+
+class ApiSubcategory(TypedDict):
+    """One Subcategory as the Categorizer API offers it: its id, and its label "Category > Subcategory"."""
+
+    id: int
+    label: str
+
+
+class ApiTransaction(TypedDict):
+    """One Transaction as the Categorizer API sends it, without `examples`: its id, "in" or "out", its amount
+    without the sign and with two decimals, its description, and its detail."""
+
+    id: int
+    direction: Literal["in", "out"]
+    amount: str
+    description: str
+    detail: str
+
+
+# A Categorizer's `suggest(subcategories, transaction, as_of)`: a Suggestion (Subcategory id, confidence), or None.
+Suggest = Callable[[list[ApiSubcategory], ApiTransaction, date], tuple[int, float] | None]
+
+
+class Prediction(BaseModel):
+    """One line of `predictions.jsonl`: the Transaction's id, the Subcategory a Member chose, the one the
+    Categorizer suggested (None when it suggested none) with its confidence, and whether the two are the same."""
+
+    id: int
+    gold_subcategory_id: int
+    predicted_subcategory_id: int | None
+    confidence: float | None
+    correct: bool
 
 
 def freeze(out: Path, split_date: date, source: str) -> Manifest:
@@ -108,10 +145,10 @@ def freeze(out: Path, split_date: date, source: str) -> Manifest:
     labelled_path = out / "labelled.jsonl"
     with labelled_path.open("w", encoding="utf-8") as f:
         for t in gold:
-            f.write(json.dumps(asdict(_frozen(t)), cls=DjangoJSONEncoder) + "\n")
+            f.write(json.dumps(_frozen(t).model_dump(mode="json"), cls=DjangoJSONEncoder) + "\n")
     subcategories_path = out / "subcategories.json"
     with subcategories_path.open("w", encoding="utf-8") as f:
-        json.dump([s.to_json() for s in subcategories], f, indent=2)
+        json.dump([s.model_dump(mode="json") for s in subcategories], f, indent=2)
 
     dev = sum(1 for t in gold if t.date < split_date)
     manifest = Manifest(
@@ -127,7 +164,7 @@ def freeze(out: Path, split_date: date, source: str) -> Manifest:
         subcategories_hash=_sha256(subcategories_path),
     )
     with (out / "manifest.json").open("w", encoding="utf-8") as f:
-        json.dump(asdict(manifest), f, indent=2)
+        json.dump(manifest.model_dump(mode="json"), f, indent=2)
     return manifest
 
 
@@ -171,3 +208,147 @@ def _frozen(t: Transaction) -> FrozenTransaction:
 def _sha256(path: Path) -> str:
     """Returns the SHA-256 of the file at `path`, in hex."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def read_set(path: Path) -> LabelledSet:
+    """Returns the frozen set in the folder `path`, after checking both data files against the manifest's hashes.
+
+    :param path: a folder `freeze` wrote, such as `~/.local/share/pursegraph-eval/v1`.
+    :returns: the manifest, the gold labels in file order, and the Subcategories.
+    :raises ValueError: when a data file's SHA-256 differs from the manifest's; the set was changed after it
+        was frozen, so a score on it wouldn't be a score on that version.
+    """
+
+    manifest = _read_manifest(path)
+
+    if manifest.labelled_hash != _sha256(path / "labelled.jsonl"):
+        raise ValueError("Computed transactions data hash is not equal to stored one.")
+
+    if manifest.subcategories_hash != _sha256(path / "subcategories.json"):
+        raise ValueError("Computed subcategories hash is not equal to stored one.")
+
+    transactions = _read_transactions(path)
+
+    with (path / "subcategories.json").open("r", encoding="utf-8") as f:
+        subcategories = [FrozenSubcategory(**entry) for entry in json.load(f)]
+
+    return LabelledSet(manifest=manifest, transactions=transactions, subcategories=subcategories)
+
+
+def _read_manifest(path: Path) -> Manifest:
+    """Returns the manifest in the folder `path`, with its counts as `SplitCounts`."""
+    with (path / "manifest.json").open("r", encoding="utf-8") as f:
+        return Manifest(**json.load(f))
+
+
+def _read_transactions(path: Path) -> list[FrozenTransaction]:
+    """Returns the gold labels in `labelled.jsonl` in the folder `path`, one per line, with the date as a `date`
+    and the amount as a `Decimal`."""
+
+    with (path / "labelled.jsonl").open("r", encoding="utf-8") as f:
+        return [FrozenTransaction.model_validate_json(line) for line in f.readlines()]
+
+
+def in_split(
+    transactions: list[FrozenTransaction], split_date: date, split: Split
+) -> list[FrozenTransaction]:
+    """Returns the gold labels in `split`, in their order: dev before `split_date`, test from it on."""
+    if split == "dev":
+        return [transaction for transaction in transactions if transaction.date < split_date]
+
+    return [transaction for transaction in transactions if transaction.date >= split_date]
+
+
+def api_subcategories(subcategories: list[FrozenSubcategory]) -> list[ApiSubcategory]:
+    """Returns the Subcategories as the Categorizer API offers them, labelled as `suggestions.label` does."""
+    return [ApiSubcategory(id=s.id, label=f"{s.category_name} > {s.name}") for s in subcategories]
+
+
+def api_transaction(transaction: FrozenTransaction) -> ApiTransaction:
+    """Returns the gold label as the Categorizer API sends a Transaction: no answer in it, "in" for a positive
+    amount and "out" otherwise, as `suggestions._direction` decides, and the amount without its sign."""
+    return ApiTransaction(
+        id=transaction.id,
+        direction="in" if transaction.amount > 0 else "out",
+        amount=f"{abs(transaction.amount):.2f}",
+        description=transaction.description,
+        detail=transaction.detail,
+    )
+
+
+def load_categorizer(path: Path) -> Suggest:
+    """Returns the `suggest` function of the Python file `path`, loaded as a module of its own.
+
+    :raises FileNotFoundError: when there is no file at `path`.
+    :raises ValueError: when the file can't be loaded as a module, or has no `suggest` function.
+    """
+    spec = importlib.util.spec_from_file_location(path.stem, str(path))
+
+    if spec is None or spec.loader is None:
+        raise ValueError(f"Categorizer module on path {path} could not be opened.")
+
+    categorizer_module = importlib.util.module_from_spec(spec)
+
+    spec.loader.exec_module(categorizer_module)
+
+    suggest_func = getattr(categorizer_module, "suggest", None)
+    if suggest_func is None or not callable(suggest_func):
+        raise ValueError("Module has no suggest function.")
+
+    return suggest_func
+
+
+def score(
+    transactions: list[FrozenTransaction],
+    subcategories: list[FrozenSubcategory],
+    suggest: Suggest,
+    predictions_path: Path,
+) -> list[Prediction]:
+    """Asks the Categorizer `suggest` about each gold label, writes each Prediction to `predictions_path` as a
+    JSON line as soon as it has it, and returns the Predictions in the same order.
+
+    The Categorizer is told each Transaction's booking date as `as_of`, so it may use only the labels from
+    before that day.
+
+    :param transactions: the gold labels to score, usually one split.
+    :param subcategories: the Subcategories the Categorizer may choose from.
+    :param suggest: the Categorizer, as `load_categorizer` returns it.
+    :param predictions_path: the `predictions.jsonl` to write; it must not exist yet.
+    :returns: one Prediction per gold label.
+    """
+    api_subcats = api_subcategories(subcategories)
+
+    with predictions_path.open("x") as f:
+        predictions: list[Prediction] = []
+        for t in transactions:
+            suggestion_raw = suggest(api_subcats, api_transaction(t), t.date)
+            if suggestion_raw is None:
+                suggestion: tuple[int | None, float | None] = (None, None)
+            else:
+                suggestion = suggestion_raw
+
+            prediction = Prediction(
+                id=t.id,
+                gold_subcategory_id=t.subcategory_id,
+                predicted_subcategory_id=suggestion[0],
+                confidence=suggestion[1],
+                correct=t.subcategory_id == suggestion[0],
+            )
+
+            predictions.append(prediction)
+
+            f.write(prediction.model_dump_json() + "\n")
+            f.flush()
+
+    return predictions
+
+
+def accuracy(predictions: list[Prediction]) -> float:
+    """Returns the share of Predictions that are correct, from 0 to 1.
+
+    :raises ValueError: when there are no Predictions; an accuracy of nothing is not 0.
+    """
+    if not predictions:
+        raise ValueError("Predictions list should not be empty.")
+
+    return sum(prediction.correct for prediction in predictions) / len(predictions)
