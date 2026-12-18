@@ -107,7 +107,7 @@ class AccountForm(forms.Form):
             Account.objects.filter(bank=bank).prefetch_related("owners")
         )
         cast(forms.ChoiceField, self.fields["account"]).choices = [
-            *((str(a.pk), a.name) for a in accounts),
+            *((str(account.pk), account.name) for account in accounts),
             (NEW, _("A new %(bank)s Account") % {"bank": bank.label}),
         ]
         cast(forms.ModelMultipleChoiceField, self.fields["owners"]).queryset = (
@@ -205,8 +205,8 @@ class AccountAdminForm(forms.ModelForm):
             taken = taken.exclude(account=self.instance)
         errors += [
             _("%(iban)s is already an IBAN of %(account)s.")
-            % {"iban": t.iban, "account": t.account}
-            for t in taken
+            % {"iban": taken_iban.iban, "account": taken_iban.account}
+            for taken_iban in taken
         ]
         if errors:
             raise forms.ValidationError(errors)
@@ -255,11 +255,14 @@ class OutcomeForm(forms.Form):
         """Offers the Subcategories, Transfer and the Transaction's pairing candidates as outcomes."""
         super().__init__(*args, **kwargs)
         self.transaction = transaction
-        self.candidates = {f"{PAIR_WITH}{c.pk}": c for c in transaction.pairing_candidates()}
+        self.candidates = {
+            f"{PAIR_WITH}{candidate.pk}": candidate
+            for candidate in transaction.pairing_candidates()
+        }
         cast(forms.ChoiceField, self.fields["outcome"]).choices = [
-            *((str(s.pk), s.name) for s in Subcategory.objects.all()),
+            *((str(subcategory.pk), subcategory.name) for subcategory in Subcategory.objects.all()),
             (TRANSFER, _("Transfer")),
-            *((value, str(c)) for value, c in self.candidates.items()),
+            *((value, str(candidate)) for value, candidate in self.candidates.items()),
         ]
 
     def save(self) -> None:
@@ -297,7 +300,7 @@ def split_parts(data, transaction: Transaction) -> list[tuple[Subcategory, Decim
 def _typed_amount(typed: str) -> Decimal | None:
     """An amount as a Member types it, "1.234,56", "61,20" or "61.20", with or without "€", as a size; None if it
     can't be read."""
-    text = "".join(c for c in typed if c.isdigit() or c in ",.")
+    text = "".join(character for character in typed if character.isdigit() or character in ",.")
     if "," in text:
         text = text.replace(".", "").replace(",", ".")
     try:
@@ -360,7 +363,7 @@ class WebhookForm(forms.Form):
             parts is None
             or parts.scheme not in ("http", "https")
             or not parts.hostname
-            or any(c.isspace() or not c.isprintable() for c in url)
+            or any(character.isspace() or not character.isprintable() for character in url)
         ):
             raise forms.ValidationError(_("Enter a URL starting with http:// or https://."))
         return url
@@ -390,8 +393,8 @@ class RuleForm(forms.ModelForm):
                 (
                     category.name,
                     [
-                        (str(s.pk), f"{category.name} › {s.name}")
-                        for s in category.subcategories.all()
+                        (str(subcategory.pk), f"{category.name} › {subcategory.name}")
+                        for subcategory in category.subcategories.all()
                     ],
                 )
                 for category in Category.objects.prefetch_related("subcategories")

@@ -48,14 +48,14 @@ def _covered(accounts) -> list[Covered]:
     return covered
 
 
-def _overlaps(a: DateRange | Period, b: DateRange | Period) -> bool:
+def _overlaps(first: DateRange | Period, second: DateRange | Period) -> bool:
     """Whether two stretches of days share one."""
-    return a.start <= b.end and a.end >= b.start
+    return first.start <= second.end and first.end >= second.start
 
 
 def household_start() -> date | None:
     """The Household's first Coverage day, whatever the filters: where the period stepper stops."""
-    return min((c.first_day for c in _covered(Account.objects.all())), default=None)
+    return min((covered.first_day for covered in _covered(Account.objects.all())), default=None)
 
 
 def qualifier(state: str) -> str:
@@ -124,7 +124,7 @@ class Completeness:
 
     def month(self, key: str) -> Month | None:
         """The month of the Period that `key` names, if any."""
-        return next((m for m in self.months if m.key == key), None)
+        return next((month for month in self.months if month.key == key), None)
 
     def months_of(self, keys: list[str]) -> list[Month | None]:
         """The months the `keys` of a chart over months name, in their order."""
@@ -151,20 +151,26 @@ class Tracking:
         self.accounts = _covered(included)
         self.today = periods.today()
         self._gaps = [
-            (c.account, g) for c in self.accounts for g in gaps(c.ranges, until=self.today)
+            (covered.account, gap)
+            for covered in self.accounts
+            for gap in gaps(covered.ranges, until=self.today)
         ]
 
     def _gaps_within(self, period: Period) -> list[AccountGap]:
         """The Gaps of the Accounts within `period`, cut to it."""
         return [
-            AccountGap(a, DateRange(max(g.start, period.start), min(g.end, period.end)))
-            for a, g in self._gaps
-            if _overlaps(g, period)
+            AccountGap(account, DateRange(max(gap.start, period.start), min(gap.end, period.end)))
+            for account, gap in self._gaps
+            if _overlaps(gap, period)
         ]
 
     def _tracked_later(self, month: Period) -> list[tuple[Account, date]]:
         """The Accounts first tracked after the start of `month`, earliest first."""
-        later = [(c.account, c.first_day) for c in self.accounts if c.first_day > month.start]
+        later = [
+            (covered.account, covered.first_day)
+            for covered in self.accounts
+            if covered.first_day > month.start
+        ]
         return sorted(later, key=lambda pair: pair[1])
 
     def month(self, month: Period) -> Month:
@@ -179,14 +185,18 @@ class Tracking:
                 PARTIAL,
                 "; ".join(
                     _("No Statements from %(account)s for %(days)s")
-                    % {"account": g.account.name, "days": g.label}
-                    for g in gaps_in
+                    % {"account": gap.account.name, "days": gap.label}
+                    for gap in gaps_in
                 ),
             )
-        if self.accounts and all(c.first_day > month.end for c in self.accounts):
+        if self.accounts and all(covered.first_day > month.end for covered in self.accounts):
             return Month(month, NOT_TRACKED, _("No Statements yet"))
         if later := self._tracked_later(month):
-            return Month(month, PARTLY_TRACKED, "; ".join(_tracked_from(a, d) for a, d in later))
+            return Month(
+                month,
+                PARTLY_TRACKED,
+                "; ".join(_tracked_from(account, first_day) for account, first_day in later),
+            )
         if month.start <= today <= month.end:
             so_far = formats.date_format(today, "MONTH_DAY_FORMAT")
             return Month(month, IN_PROGRESS, _("So far, to %(date)s") % {"date": so_far})
@@ -194,15 +204,15 @@ class Tracking:
 
     def completeness(self, period: Period) -> Completeness:
         """How complete `period` is: the first state any of its months is, in PRECEDENCE."""
-        months = [self.month(m) for m in period.months]
-        states = {m.state for m in months}
+        months = [self.month(month) for month in period.months]
+        states = {month.state for month in months}
         # Not tracked yet during a part of the Period in which another Account is, whatever state that part is in.
         tracked_from: dict[Account, date] = {}
-        for m in months:
-            if m.state != NOT_TRACKED and m.period.start <= self.today:
-                tracked_from.update(self._tracked_later(m.period))
+        for month in months:
+            if month.state != NOT_TRACKED and month.period.start <= self.today:
+                tracked_from.update(self._tracked_later(month.period))
         return Completeness(
-            next(s for s in PRECEDENCE if s in states or s == COMPLETE),
+            next(state for state in PRECEDENCE if state in states or state == COMPLETE),
             months,
             self._gaps_within(period),
             sorted(tracked_from.items(), key=lambda pair: pair[1]),
@@ -214,7 +224,14 @@ def not_comparable(period: Period, tracking: Tracking) -> str | None:
     incomplete month, the period's own if both are ("Not comparable: July is incomplete")."""
     for judged in map(tracking.completeness, (period, period.previous)):
         # The month that makes the period incomplete: the first in its state.
-        if month := next((m for m in judged.months if m.state == judged.state != COMPLETE), None):
+        if month := next(
+            (
+                judged_month
+                for judged_month in judged.months
+                if judged_month.state == judged.state != COMPLETE
+            ),
+            None,
+        ):
             same_year = month.period.start.year == period.end.year
             name = (
                 formats.date_format(month.period.start, "F")
@@ -263,9 +280,12 @@ class TimelineRow:
     def description(self) -> str:
         """The stretches with Statements, in words: "Jan – Jun 2026, Aug – Sep 2026"."""
         return ", ".join(
-            _months(self.months[s.column - 1].start, self.months[s.column + s.span - 2].start)
-            for s in self.stretches
-            if s.tracked
+            _months(
+                self.months[stretch.column - 1].start,
+                self.months[stretch.column + stretch.span - 2].start,
+            )
+            for stretch in self.stretches
+            if stretch.tracked
         )
 
 
@@ -286,30 +306,30 @@ class NotTracked:
     def columns(self) -> list[tuple[Period, bool]]:
         """Each month column, and whether the shown Period holds it."""
         first, span = (self.shown.column, self.shown.span) if self.shown else (0, 0)
-        return [(m, first <= i < first + span) for i, m in enumerate(self.months, start=1)]
+        return [(month, first <= i < first + span) for i, month in enumerate(self.months, start=1)]
 
 
 def not_tracked(period: Period, tracking: Tracking, household_start: date) -> NotTracked:
     """The Not tracked card for `period`, which the included Accounts' Coverage starts after."""
-    tracked_from = min(c.first_day for c in tracking.accounts)
+    tracked_from = min(covered_account.first_day for covered_account in tracking.accounts)
     months = Period("custom", household_start.replace(day=1), tracking.today).months
-    rows = []
+    timeline_rows = []
     for covered in tracking.accounts:
         stretches: list[Stretch] = []
         for column, month in enumerate(months, start=1):
-            tracked = any(_overlaps(r, month) for r in covered.ranges)
+            tracked = any(_overlaps(coverage_range, month) for coverage_range in covered.ranges)
             if tracked and stretches and stretches[-1].tracked:
                 stretches[-1] = Stretch(stretches[-1].column, stretches[-1].span + 1, True)
             else:
                 stretches.append(Stretch(column, 1, tracked))
-        rows.append(TimelineRow(covered.account, stretches, months))
-    shown = [i for i, m in enumerate(months, start=1) if _overlaps(m, period)]
+        timeline_rows.append(TimelineRow(covered.account, stretches, months))
+    shown = [i for i, month in enumerate(months, start=1) if _overlaps(month, period)]
     return NotTracked(
-        [c.account for c in tracking.accounts],
+        [covered_account.account for covered_account in tracking.accounts],
         tracked_from,
         Period.containing(period.unit, tracked_from),
         months,
-        rows,
+        timeline_rows,
         Columns(shown[0], len(shown)) if shown else None,
     )
 
@@ -319,12 +339,14 @@ def mark_months(chart: dict, completeness: Completeness) -> None:
     its state, and a Not tracked month no figures rather than zeros, so that bars are missing and lines break."""
     months = completeness.months_of(chart["keys"])
     chart["running"] = f"{periods.today():%Y-%m}"
-    chart["states"] = [m.state if m else COMPLETE for m in months]
-    chart["reasons"] = [m.reason if m else "" for m in months]
+    chart["states"] = [month.state if month else COMPLETE for month in months]
+    chart["reasons"] = [month.reason if month else "" for month in months]
     tracked = [state != NOT_TRACKED for state in chart["states"]]
 
     def blank(values: list) -> list:
-        return [v if t else None for v, t in zip(values, tracked, strict=True)]
+        return [
+            value if is_tracked else None for value, is_tracked in zip(values, tracked, strict=True)
+        ]
 
     for name in ("in", "out", "net", "others"):
         if name in chart:

@@ -51,42 +51,48 @@ def recognise_transfers_to(ibans: list[str]) -> None:
     """Makes the unresolved Transactions already imported that pay to or from `ibans`, Household IBANs just
     added, Transfers, and pairs them."""
     paying = Transaction.objects.unresolved().filter(counterparty_iban__in=ibans)
-    pks = list(paying.values_list("pk", flat=True))
+    transaction_pks = list(paying.values_list("pk", flat=True))
     apply_iban_rule(paying)
-    pair(Transaction.objects.filter(pk__in=pks))
+    pair(Transaction.objects.filter(pk__in=transaction_pks))
 
 
-def pair(new: TransactionQuerySet) -> Pairing:
-    """Pairs the unpaired Transfer sides among `new`, and those already imported that a Transaction of `new`
+def pair(new_transactions: TransactionQuerySet) -> Pairing:
+    """Pairs the unpaired Transfer sides among `new_transactions`, and those already imported that a Transaction of `new_transactions`
     could pair with, closest pairs first."""
     result = Pairing()
-    new_pks = set(new.values_list("pk", flat=True))
+    new_pks = set(new_transactions.values_list("pk", flat=True))
     with transaction.atomic():
         # Every possible pair once, as (distance, side, candidate). Locking the candidates keeps a
         # concurrent import from pairing them too.
         possible: dict[frozenset[int], tuple[int, Transaction, Transaction]] = {}
-        for side in _sides(new):
+        for side in _sides(new_transactions):
             for candidate in _candidates(side).select_for_update(of=("self",)):
                 possible.setdefault(
                     frozenset((side.pk, candidate.pk)),
                     (_distance(side, candidate), side, candidate),
                 )
         done: set[int] = set()
-        ordered = sorted(possible.values(), key=lambda p: (p[0], p[1].date, p[1].pk, p[2].pk))
-        for _, group in groupby(ordered, key=lambda p: p[0]):
-            open_pairs = [(s, c) for _, s, c in group if s.pk not in done and c.pk not in done]
+        ordered = sorted(
+            possible.values(), key=lambda entry: (entry[0], entry[1].date, entry[1].pk, entry[2].pk)
+        )
+        for _, group in groupby(ordered, key=lambda entry: entry[0]):
+            open_pairs = [
+                (open_side, open_candidate)
+                for _, open_side, open_candidate in group
+                if open_side.pk not in done and open_candidate.pk not in done
+            ]
             # How many open pairs at this distance each Transaction is in; more than one is a tie.
-            ends = Counter(t.pk for open_pair in open_pairs for t in open_pair)
+            ends = Counter(pair_member.pk for open_pair in open_pairs for pair_member in open_pair)
             for side, candidate in open_pairs:
                 if ends[side.pk] == 1 and ends[candidate.pk] == 1:
                     converted = _link(side, candidate, source=Source.PAIRING)
                     # A new Transaction's Category was set by this very import, so isn't reported.
                     result.converted_count += converted and candidate.pk not in new_pks
                 else:
-                    for t in (side, candidate):
-                        if t.is_transfer and not t.ambiguous_pairing:
-                            t.ambiguous_pairing = True
-                            t.save(update_fields=["ambiguous_pairing"])
+                    for pair_member in (side, candidate):
+                        if pair_member.is_transfer and not pair_member.ambiguous_pairing:
+                            pair_member.ambiguous_pairing = True
+                            pair_member.save(update_fields=["ambiguous_pairing"])
                             result.ambiguous_count += 1
                 done |= {side.pk, candidate.pk}
     return result
@@ -103,15 +109,17 @@ def closest_candidates(side: Transaction) -> list[Transaction]:
     candidates = list(_candidates(side))
     if not candidates:
         return []
-    nearest = min(_distance(side, c) for c in candidates)
-    return [c for c in candidates if _distance(side, c) == nearest]
+    nearest = min(_distance(side, candidate) for candidate in candidates)
+    return [candidate for candidate in candidates if _distance(side, candidate) == nearest]
 
 
-def _sides(new: TransactionQuerySet) -> list[Transaction]:
+def _sides(new_transactions: TransactionQuerySet) -> list[Transaction]:
     unpaired = Transaction.objects.filter(is_transfer=True, counterpart__isnull=True)
-    sides = set(unpaired.filter(pk__in=new.values("pk")))
-    for t in new.filter(counterpart__isnull=True).filter(_counterpart_outcome()):
-        sides.update(unpaired.filter(_within_reach_of(t)))
+    sides = set(unpaired.filter(pk__in=new_transactions.values("pk")))
+    for new_transaction in new_transactions.filter(counterpart__isnull=True).filter(
+        _counterpart_outcome()
+    ):
+        sides.update(unpaired.filter(_within_reach_of(new_transaction)))
     return list(sides)
 
 
@@ -133,12 +141,12 @@ def _candidates(side: Transaction) -> TransactionQuerySet:
     return candidates
 
 
-def _within_reach_of(t: Transaction) -> Q:
+def _within_reach_of(side: Transaction) -> Q:
     """The Transactions in another Account with the equal and opposite amount, within the window."""
     return Q(
-        amount=-t.amount,
-        date__range=(t.date - WINDOW, t.date + WINDOW),
-    ) & ~Q(account_id=t.account_id)
+        amount=-side.amount,
+        date__range=(side.date - WINDOW, side.date + WINDOW),
+    ) & ~Q(account_id=side.account_id)
 
 
 def _counterpart_outcome() -> Q:

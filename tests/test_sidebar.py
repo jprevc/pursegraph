@@ -96,7 +96,7 @@ def test_only_the_current_page_is_marked_current(
 ) -> None:
     items = nav_items(sidebar(admin_client.get(url).content.decode()))
 
-    assert [label for label, (_href, on) in items.items() if on] == [current]
+    assert [label for label, (_href, is_current) in items.items() if is_current] == [current]
 
 
 @pytest.mark.parametrize("url", ["/", "/transactions/", "/review/", "/import/"])
@@ -153,7 +153,7 @@ def test_the_review_queue_badge_is_hidden_when_the_queue_is_empty(
     page = logged_in_client.get("/transactions/").content.decode()
 
     badges = re.findall(r'<span class="badge review-count"([^>]*)>', page)
-    assert badges and all(" hidden" in b for b in badges)
+    assert badges and all(" hidden" in badge for badge in badges)
 
 
 def test_the_review_queue_badge_counts_on_the_sidebar_and_the_phone_tab(
@@ -164,7 +164,7 @@ def test_the_review_queue_badge_counts_on_the_sidebar_and_the_phone_tab(
     badges = re.findall(
         r'<span class="badge review-count"([^>]*)>(\d+)<span class="sr"> to review</span>', page
     )
-    assert [(" hidden" in attrs, n) for attrs, n in badges] == [(False, "2"), (False, "2")]
+    assert [(" hidden" in attrs, count) for attrs, count in badges] == [(False, "2"), (False, "2")]
     assert review_queue_count(page) == 2
 
 
@@ -384,7 +384,7 @@ def test_transactions_are_swapped_in_alone_via_htmx(
     # The navigation comes along, with Transactions current.
     assert '<div id="nav" hx-swap-oob="true">' in swapped
     items = nav_items(sidebar(swapped))
-    assert [label for label, (_href, on) in items.items() if on] == ["Transactions"]
+    assert [label for label, (_href, is_current) in items.items() if is_current] == ["Transactions"]
 
 
 def test_restoring_transactions_from_history_gets_the_whole_page(

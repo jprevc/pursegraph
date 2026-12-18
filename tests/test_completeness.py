@@ -57,7 +57,7 @@ def covered(household: dict[str, Member]) -> Covered:
     """Ana's Sparkasse is covered from 1 Jan 2026 up to today, the Joint Revolut from 1 Feb, and Marko's N26 from
     1 Jan to 30 Sep, without July."""
     ana = household["ana"]
-    accounts = {a.name: a for a in Account.objects.all()}
+    accounts = {account.name: account for account in Account.objects.all()}
     statement(accounts["Ana's Sparkasse"], date(2026, 1, 1), TODAY, ana)
     statement(accounts["Joint Revolut"], date(2026, 2, 1), TODAY, ana)
     statement(accounts["Marko's N26"], date(2026, 1, 1), date(2026, 6, 30), ana)
@@ -217,12 +217,14 @@ def table_rows(content: str) -> list[list[str]]:
 def test_a_tables_months_carry_their_state_in_words(
     logged_in_client: Client, covered: Covered
 ) -> None:
-    rows = {row[0]: row[1:] for row in table_rows(page(logged_in_client, "/cashflow/", LAST_12))}
-    assert rows["Nov 2025"] == ["—", "—", "—"]
-    assert "Jan 2026 (partly tracked)" in rows
-    assert "Jul 2026 (partial)" in rows
-    assert "Oct 2026 (partial)" in rows
-    assert rows["Aug 2026"] == [f"1.500,00{EUR}", f"999,00{EUR}", f"+501,00{EUR}"]
+    figures_by_month = {
+        row[0]: row[1:] for row in table_rows(page(logged_in_client, "/cashflow/", LAST_12))
+    }
+    assert figures_by_month["Nov 2025"] == ["—", "—", "—"]
+    assert "Jan 2026 (partly tracked)" in figures_by_month
+    assert "Jul 2026 (partial)" in figures_by_month
+    assert "Oct 2026 (partial)" in figures_by_month
+    assert figures_by_month["Aug 2026"] == [f"1.500,00{EUR}", f"999,00{EUR}", f"+501,00{EUR}"]
 
     ana = covered["ana"].pk
     filtered = table_rows(page(logged_in_client, "/cashflow/", {**LAST_12, "member": ana}))
@@ -239,7 +241,7 @@ def test_category_trends_columns_carry_their_state(
 
 
 def comparisons(content: str) -> list[str]:
-    return [words(c) for c in re.findall(r'<p class="compare">(.*?)</p>', content, re.S)]
+    return [words(cell) for cell in re.findall(r'<p class="compare">(.*?)</p>', content, re.S)]
 
 
 def test_a_tile_does_not_compare_with_an_incomplete_period(

@@ -27,7 +27,9 @@ class DateRange:
 def coverage(statements: Iterable) -> list[DateRange]:
     """The Statements' periods merged into separate date ranges, in date order. Adjacent periods merge."""
     ranges: list[DateRange] = []
-    for start, end in sorted((s.period_start, s.period_end) for s in statements):
+    for start, end in sorted(
+        (statement.period_start, statement.period_end) for statement in statements
+    ):
         if ranges and start <= ranges[-1].end + ONE_DAY:
             if end > ranges[-1].end:
                 ranges[-1] = DateRange(ranges[-1].start, end)
@@ -62,7 +64,7 @@ def removing(period: DateRange, others: list[DateRange], until: date) -> Shrink:
     shrink = Shrink([], [])
     day = period.start
     while day <= min(period.end, until):
-        if not any(day in r for r in others):
+        if not any(day in other_range for other_range in others):
             runs = shrink.gaps if first and day > first else shrink.untracked
             if runs and runs[-1].end + ONE_DAY == day:
                 runs[-1] = DateRange(runs[-1].start, day)

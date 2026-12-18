@@ -190,7 +190,7 @@ def household(member: Member, django_user_model: type[Member]) -> dict[str, Memb
     shopping = Subcategory.objects.get(category__name="Shopping", name="Other")
     salary = Subcategory.objects.get(category__name="Income", name="Salary")
     interest = Subcategory.objects.get(category__name="Income", name="Interest")
-    rows = [
+    seeded_transactions = [
         (anas, date(2026, 8, 31), "-999.00", "August groceries", groceries, False),
         (markos, date(2026, 8, 15), "1500.00", "Marko's August salary", salary, False),
         (anas, date(2026, 9, 1), "-80.00", "Mercator", groceries, False),
@@ -207,7 +207,7 @@ def household(member: Member, django_user_model: type[Member]) -> dict[str, Memb
         (markos, date(2026, 9, 30), "5.00", "Interest", interest, False),
         (anas, date(2026, 10, 1), "-777.00", "October groceries", groceries, False),
     ]
-    for account, day, amount, description, outcome, is_transfer in rows:
+    for account, day, amount, description, outcome, is_transfer in seeded_transactions:
         Transaction.objects.create(
             account=account,
             date=day,

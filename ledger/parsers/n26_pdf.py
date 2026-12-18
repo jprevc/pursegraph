@@ -95,7 +95,7 @@ def _rows(text: str) -> list[ParsedRow]:
         else:
             row.append(line)
             if VALUE_DATE.match(line):
-                rows.append(_row(row.copy()))
+                rows.append(_parse_row(row.copy()))
                 row.clear()
     else:
         raise ParseError(_("The N26 Statement has no overview page."))
@@ -104,7 +104,7 @@ def _rows(text: str) -> list[ParsedRow]:
     return rows
 
 
-def _row(lines: list[str]) -> ParsedRow:
+def _parse_row(lines: list[str]) -> ParsedRow:
     """Returns the row made of its lines, from its first line to its value date line.
 
     :raises ParseError: when the lines are not a supported row.

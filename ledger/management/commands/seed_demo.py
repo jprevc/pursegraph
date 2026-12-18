@@ -196,7 +196,7 @@ class Command(BaseCommand):
         User = get_user_model()
         if User.objects.exists() or Transaction.objects.exists():
             raise CommandError("seed_demo only fills an empty database.")
-        rng = random.Random(7)
+        random_generator = random.Random(7)
         today = timezone.localdate()
 
         ana = User.objects.create_user(
@@ -258,9 +258,10 @@ class Command(BaseCommand):
         def book(account, day, amount, description, **fields):
             """A Transaction on the Statement that lists it; none outside the Account's Coverage."""
             listed_on = [
-                s
-                for s in statements
-                if s.account == account and s.period_start <= day <= s.period_end
+                listed_statement
+                for listed_statement in statements
+                if listed_statement.account == account
+                and listed_statement.period_start <= day <= listed_statement.period_end
             ]
             if not listed_on:
                 return None
@@ -274,16 +275,16 @@ class Command(BaseCommand):
 
         def spend(account, day, low, high, description, counterparty, outcome):
             """A payment out, categorized by hand or by a Categorizer; the Rules take theirs at the end."""
-            amount = -Decimal(rng.randint(round(low * 100), round(high * 100))) / 100
-            if rng.random() < 0.5:
-                confidence = rng.randint(90, 99) / 100
-                how = {
+            amount = -Decimal(random_generator.randint(round(low * 100), round(high * 100))) / 100
+            if random_generator.random() < 0.5:
+                confidence = random_generator.randint(90, 99) / 100
+                outcome_fields = {
                     "source": Source.CATEGORIZER,
                     "suggested_subcategory": outcome,
                     "confidence": confidence,
                 }
             else:
-                how = {"source": Source.MANUAL}
+                outcome_fields = {"source": Source.MANUAL}
             book(
                 account,
                 day,
@@ -291,7 +292,7 @@ class Command(BaseCommand):
                 description,
                 counterparty_name=counterparty,
                 subcategory=outcome,
-                **how,
+                **outcome_fields,
             )
 
         def side(account, other, day, amount, counterparty):
@@ -322,14 +323,22 @@ class Command(BaseCommand):
             # The running month only up to today.
             last_day = today.day if back == 0 else 28
 
-            def on(day, start=start):
+            def date_in_month(day, start=start):
                 return start.replace(day=day)
 
             for (day, whose, description, counterparty, (low, high), _), outcome in zip(
                 FIXED, fixed, strict=True
             ):
                 if day <= last_day:
-                    spend(accounts[whose], on(day), low, high, description, counterparty, outcome)
+                    spend(
+                        accounts[whose],
+                        date_in_month(day),
+                        low,
+                        high,
+                        description,
+                        counterparty,
+                        outcome,
+                    )
             if last_day >= 15:
                 for account, amount, employer in (
                     (sparkasse, "2410.00", "Kres Engineering d.o.o."),
@@ -337,7 +346,7 @@ class Command(BaseCommand):
                 ):
                     book(
                         account,
-                        on(15),
+                        date_in_month(15),
                         Decimal(amount),
                         "Salary",
                         counterparty_name=employer,
@@ -350,16 +359,16 @@ class Command(BaseCommand):
                     (sparkasse, "Ana Zupan", "900.00"),
                     (n26, "Luka Zupan", "700.00"),
                 ):
-                    transfer(account, joint, on(16), Decimal(amount), member)
+                    transfer(account, joint, date_in_month(16), Decimal(amount), member)
             if last_day >= 17:
-                side(sparkasse, savings, on(17), Decimal("-300.00"), "Ana Zupan")
+                side(sparkasse, savings, date_in_month(17), Decimal("-300.00"), "Ana Zupan")
             for _payment in range(CARD_PAYMENTS):
-                [i] = rng.choices(range(len(MERCHANTS)), weights)
+                [i] = random_generator.choices(range(len(MERCHANTS)), weights)
                 _, _, names, (low, high) = MERCHANTS[i]
-                description, counterparty = rng.choice(names)
+                description, counterparty = random_generator.choice(names)
                 spend(
-                    rng.choice([sparkasse, n26, joint]),
-                    on(rng.randint(1, last_day)),
+                    random_generator.choice([sparkasse, n26, joint]),
+                    date_in_month(random_generator.randint(1, last_day)),
                     low,
                     high,
                     description,
@@ -370,7 +379,7 @@ class Command(BaseCommand):
                 day, description, counterparty, amount, refunded_as = REFUNDS[back]
                 book(
                     sparkasse,
-                    on(day),
+                    date_in_month(day),
                     Decimal(amount),
                     description,
                     counterparty_name=counterparty,
@@ -378,12 +387,12 @@ class Command(BaseCommand):
                     source=Source.MANUAL,
                 )
             # Awaiting review: merchants that come back, so that the Review queue has groups.
-            for _i in range(2):
+            for _ in range(2):
                 description, suggested = WAITING[next(waiting) % len(WAITING)]
                 book(
                     sparkasse,
-                    on(rng.randint(1, last_day)),
-                    -Decimal(rng.randint(500, 9000)) / 100,
+                    date_in_month(random_generator.randint(1, last_day)),
+                    -Decimal(random_generator.randint(500, 9000)) / 100,
                     description,
                     **_suggestion(suggested),
                 )
@@ -391,7 +400,7 @@ class Command(BaseCommand):
                 # What Bolt.eu got last time, unlike its suggestion now.
                 book(
                     sparkasse,
-                    on(3),
+                    date_in_month(3),
                     Decimal("-12.40"),
                     "Bolt.eu",
                     counterparty_name="Bolt Operations OÜ",

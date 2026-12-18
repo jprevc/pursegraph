@@ -22,16 +22,16 @@ pytestmark = pytest.mark.django_db
 NBSP = " "
 
 
-def sub(category: str, name: str) -> Subcategory:
+def subcategory_named(category: str, name: str) -> Subcategory:
     return Subcategory.objects.get(category__name=category, name=name)
 
 
 def groceries() -> Subcategory:
-    return sub("Food", "Groceries")
+    return subcategory_named("Food", "Groceries")
 
 
 def household() -> Subcategory:
-    return sub("Home", "Furniture & household")
+    return subcategory_named("Home", "Furniture & household")
 
 
 @pytest.fixture
@@ -51,17 +51,19 @@ def add(
     )
 
 
-def parts_of(t: Transaction) -> list[tuple[Subcategory, Decimal]]:
-    return [(p.subcategory, p.amount) for p in Part.objects.filter(transaction=t)]
+def parts_of(transaction: Transaction) -> list[tuple[Subcategory, Decimal]]:
+    return [
+        (part.subcategory, part.amount) for part in Part.objects.filter(transaction=transaction)
+    ]
 
 
 def split_posted(
-    t: Transaction, *parts: tuple[Subcategory, str]
+    transaction: Transaction, *parts: tuple[Subcategory, str]
 ) -> dict[str, list[int] | list[str]]:
-    """What the editor posts for `t`: the Parts' Subcategories, and its amount of each as typed."""
+    """What the editor posts for `transaction`: the Parts' Subcategories, and its amount of each as typed."""
     return {
-        "subcategory": [s.pk for s, _amount in parts],
-        f"amount-{t.pk}": [amount for _s, amount in parts],
+        "subcategory": [subcategory.pk for subcategory, _amount in parts],
+        f"amount-{transaction.pk}": [amount for _subcategory, amount in parts],
     }
 
 
@@ -69,15 +71,15 @@ def announced(response: Response) -> str:
     return json.loads(response["HX-Trigger"])["announce"]
 
 
-def rows_of(page: str, t: Transaction) -> str:
-    """The <tbody> holding `t`'s row and its Part rows."""
-    found = re.search(rf'<tbody id="transaction-{t.pk}-rows".*?</tbody>', page, re.S)
-    assert found, f"no rows for {t}"
+def rows_of(page: str, transaction: Transaction) -> str:
+    """The <tbody> holding `transaction`'s row and its Part rows."""
+    found = re.search(rf'<tbody id="transaction-{transaction.pk}-rows".*?</tbody>', page, re.S)
+    assert found, f"no rows for {transaction}"
     return found[0]
 
 
-def part_rows(page: str, t: Transaction) -> list[tuple[str, str, str]]:
-    """Each Part row under `t`: (its emphasis, "Category › Subcategory", amount)."""
+def part_rows(page: str, transaction: Transaction) -> list[tuple[str, str, str]]:
+    """Each Part row under `transaction`: (its emphasis, "Category › Subcategory", amount)."""
     return [
         (
             classes.strip(),
@@ -86,7 +88,7 @@ def part_rows(page: str, t: Transaction) -> list[tuple[str, str, str]]:
         )
         for classes, outcome, amount in re.findall(
             r'<tr class="part([^"]*)">.*?<td class="c-out"[^>]*>(.*?)</td>\s*<td class="num amt">([^<]*)</td>',
-            rows_of(page, t),
+            rows_of(page, transaction),
             re.S,
         )
     ]
@@ -98,27 +100,30 @@ def part_rows(page: str, t: Transaction) -> list[tuple[str, str, str]]:
 def test_splitting_a_row_saves_the_parts_by_hand_and_returns_the_row_with_them(
     logged_in_client: Client, account: Account
 ) -> None:
-    t = add(account, "-80.00")
+    transaction = add(account, "-80.00")
 
     response = logged_in_client.post(
-        f"/transactions/{t.pk}/split/",
-        split_posted(t, (groceries(), "50,00"), (household(), "30.00")),
+        f"/transactions/{transaction.pk}/split/",
+        split_posted(transaction, (groceries(), "50,00"), (household(), "30.00")),
         HTTP_HX_REQUEST="true",
     )
 
     assert response.status_code == 200
-    t.refresh_from_db()
-    assert t.is_split and t.source == Source.MANUAL
-    assert parts_of(t) == [(groceries(), Decimal("-50.00")), (household(), Decimal("-30.00"))]
+    transaction.refresh_from_db()
+    assert transaction.is_split and transaction.source == Source.MANUAL
+    assert parts_of(transaction) == [
+        (groceries(), Decimal("-50.00")),
+        (household(), Decimal("-30.00")),
+    ]
     page = response.content.decode()
-    assert page.lstrip().startswith(f'<tbody id="transaction-{t.pk}-rows"')
+    assert page.lstrip().startswith(f'<tbody id="transaction-{transaction.pk}-rows"')
     assert outcome_shown(page, "INTERSPAR") == "Split"
-    assert part_rows(page, t) == [
+    assert part_rows(page, transaction) == [
         ("", "Food › Groceries", "−50,00 €"),
         ("", "Home › Furniture & household", "−30,00 €"),
     ]
     assert "Saved as a Split into 2 Parts" in page
-    assert f'hx-post="/transactions/{t.pk}/undo/"' in page
+    assert f'hx-post="/transactions/{transaction.pk}/undo/"' in page
     assert "Make a Rule" not in page
     assert announced(response) == "Saved INTERSPAR as a Split into 2 Parts."
 
@@ -126,17 +131,21 @@ def test_splitting_a_row_saves_the_parts_by_hand_and_returns_the_row_with_them(
 def test_money_in_is_split_into_parts_of_money_in(
     logged_in_client: Client, account: Account
 ) -> None:
-    t = add(account, "300.00", "Payslip")
+    transaction = add(account, "300.00", "Payslip")
 
     logged_in_client.post(
-        f"/transactions/{t.pk}/split/",
-        split_posted(t, (sub("Income", "Salary"), "200"), (sub("Income", "Interest"), "100,00")),
+        f"/transactions/{transaction.pk}/split/",
+        split_posted(
+            transaction,
+            (subcategory_named("Income", "Salary"), "200"),
+            (subcategory_named("Income", "Interest"), "100,00"),
+        ),
         HTTP_HX_REQUEST="true",
     )
 
-    assert parts_of(t) == [
-        (sub("Income", "Salary"), Decimal("200.00")),
-        (sub("Income", "Interest"), Decimal("100.00")),
+    assert parts_of(transaction) == [
+        (subcategory_named("Income", "Salary"), Decimal("200.00")),
+        (subcategory_named("Income", "Interest"), Decimal("100.00")),
     ]
 
 
@@ -151,28 +160,28 @@ def test_money_in_is_split_into_parts_of_money_in(
 def test_a_refused_split_says_why_and_changes_nothing(
     logged_in_client: Client, account: Account, amounts: tuple[str, str], reason: str
 ) -> None:
-    t = add(account, "-80.00")
+    transaction = add(account, "-80.00")
 
     response = logged_in_client.post(
-        f"/transactions/{t.pk}/split/",
-        split_posted(t, (groceries(), amounts[0]), (household(), amounts[1])),
+        f"/transactions/{transaction.pk}/split/",
+        split_posted(transaction, (groceries(), amounts[0]), (household(), amounts[1])),
         HTTP_HX_REQUEST="true",
     )
 
     assert response.status_code == 400
     assert response.content.decode().replace(NBSP, " ") == reason
-    t.refresh_from_db()
-    assert t.is_unresolved and not Part.objects.exists()
+    transaction.refresh_from_db()
+    assert transaction.is_unresolved and not Part.objects.exists()
 
 
 def test_a_split_naming_a_deleted_subcategory_is_refused(
     logged_in_client: Client, account: Account
 ) -> None:
-    t = add(account, "-80.00")
+    transaction = add(account, "-80.00")
 
     response = logged_in_client.post(
-        f"/transactions/{t.pk}/split/",
-        {"subcategory": [groceries().pk, 999999], f"amount-{t.pk}": ["50", "30"]},
+        f"/transactions/{transaction.pk}/split/",
+        {"subcategory": [groceries().pk, 999999], f"amount-{transaction.pk}": ["50", "30"]},
         HTTP_HX_REQUEST="true",
     )
 
@@ -183,18 +192,24 @@ def test_a_split_naming_a_deleted_subcategory_is_refused(
 def test_undo_after_splitting_puts_back_the_outcome_it_replaced(
     logged_in_client: Client, account: Account
 ) -> None:
-    t = add(account, "-80.00", subcategory=groceries(), source=Source.RULE)
+    transaction = add(account, "-80.00", subcategory=groceries(), source=Source.RULE)
     logged_in_client.post(
-        f"/transactions/{t.pk}/split/",
-        split_posted(t, (groceries(), "50"), (household(), "30")),
+        f"/transactions/{transaction.pk}/split/",
+        split_posted(transaction, (groceries(), "50"), (household(), "30")),
         HTTP_HX_REQUEST="true",
     )
 
-    response = logged_in_client.post(f"/transactions/{t.pk}/undo/", HTTP_HX_REQUEST="true")
+    response = logged_in_client.post(
+        f"/transactions/{transaction.pk}/undo/", HTTP_HX_REQUEST="true"
+    )
 
     assert response.status_code == 200
-    t.refresh_from_db()
-    assert (t.subcategory, t.is_split, t.source) == (groceries(), False, Source.RULE)
+    transaction.refresh_from_db()
+    assert (transaction.subcategory, transaction.is_split, transaction.source) == (
+        groceries(),
+        False,
+        Source.RULE,
+    )
     assert not Part.objects.exists()
     assert '<tr class="part' not in response.content.decode()
 
@@ -202,19 +217,28 @@ def test_undo_after_splitting_puts_back_the_outcome_it_replaced(
 def test_editing_a_split_replaces_its_parts_and_undo_brings_the_old_ones_back(
     logged_in_client: Client, account: Account
 ) -> None:
-    t = add(account, "-80.00")
-    outcomes.split(t, [(groceries(), Decimal("-50.00")), (household(), Decimal("-30.00"))])
-    restaurants = sub("Food", "Restaurants & cafés")
+    transaction = add(account, "-80.00")
+    outcomes.split(
+        transaction, [(groceries(), Decimal("-50.00")), (household(), Decimal("-30.00"))]
+    )
+    restaurants = subcategory_named("Food", "Restaurants & cafés")
 
     logged_in_client.post(
-        f"/transactions/{t.pk}/split/",
-        split_posted(t, (groceries(), "40"), (household(), "30"), (restaurants, "10")),
+        f"/transactions/{transaction.pk}/split/",
+        split_posted(transaction, (groceries(), "40"), (household(), "30"), (restaurants, "10")),
         HTTP_HX_REQUEST="true",
     )
-    assert [amount for _s, amount in parts_of(t)] == [Decimal(-40), Decimal(-30), Decimal(-10)]
+    assert [amount for _subcategory, amount in parts_of(transaction)] == [
+        Decimal(-40),
+        Decimal(-30),
+        Decimal(-10),
+    ]
 
-    logged_in_client.post(f"/transactions/{t.pk}/undo/", HTTP_HX_REQUEST="true")
-    assert parts_of(t) == [(groceries(), Decimal("-50.00")), (household(), Decimal("-30.00"))]
+    logged_in_client.post(f"/transactions/{transaction.pk}/undo/", HTTP_HX_REQUEST="true")
+    assert parts_of(transaction) == [
+        (groceries(), Decimal("-50.00")),
+        (household(), Decimal("-30.00")),
+    ]
 
 
 # A Split Transaction's row
@@ -222,10 +246,12 @@ def test_editing_a_split_replaces_its_parts_and_undo_brings_the_old_ones_back(
 
 @pytest.fixture
 def hypermarket(account: Account) -> Transaction:
-    t = add(account, "-80.00")
-    outcomes.split(t, [(groceries(), Decimal("-50.00")), (household(), Decimal("-30.00"))])
-    t.refresh_from_db()
-    return t
+    transaction = add(account, "-80.00")
+    outcomes.split(
+        transaction, [(groceries(), Decimal("-50.00")), (household(), Decimal("-30.00"))]
+    )
+    transaction.refresh_from_db()
+    return transaction
 
 
 def test_a_split_row_shows_its_full_amount_split_by_hand_and_its_part_rows(
@@ -233,35 +259,35 @@ def test_a_split_row_shows_its_full_amount_split_by_hand_and_its_part_rows(
 ) -> None:
     page = logged_in_client.get("/transactions/").content.decode()
 
-    rows = rows_of(page, hypermarket)
-    assert re.search(r'<td class="num amt">−80,00.€</td>', rows)
-    assert 'class="split-name">Split</span><span class="minibar"' in rows
-    assert ">by hand</span>" in rows
+    row_html = rows_of(page, hypermarket)
+    assert re.search(r'<td class="num amt">−80,00.€</td>', row_html)
+    assert 'class="split-name">Split</span><span class="minibar"' in row_html
+    assert ">by hand</span>" in row_html
     assert part_rows(page, hypermarket) == [
         ("", "Food › Groceries", "−50,00 €"),
         ("", "Home › Furniture & household", "−30,00 €"),
     ]
     # Part rows have no Change of their own.
-    assert rows.count("data-change") == 1
+    assert row_html.count("data-change") == 1
 
 
 def test_a_split_rows_change_offers_to_edit_the_split(
     logged_in_client: Client, hypermarket: Transaction
 ) -> None:
-    rows = rows_of(logged_in_client.get("/transactions/").content.decode(), hypermarket)
+    row_html = rows_of(logged_in_client.get("/transactions/").content.decode(), hypermarket)
 
-    assert '<option value="" selected disabled>Split into 2 Parts</option>' in rows
-    assert '<option value="split">Edit the Split…</option>' in rows
-    assert f'data-parts="{groceries().pk}:-50.00,{household().pk}:-30.00"' in rows
+    assert '<option value="" selected disabled>Split into 2 Parts</option>' in row_html
+    assert '<option value="split">Edit the Split…</option>' in row_html
+    assert f'data-parts="{groceries().pk}:-50.00,{household().pk}:-30.00"' in row_html
 
 
 def test_an_unsplit_rows_change_offers_split_into_parts(
     logged_in_client: Client, account: Account
 ) -> None:
-    t = add(account, "-12.00", "Hofer")
+    transaction = add(account, "-12.00", "Hofer")
     page = logged_in_client.get("/transactions/").content.decode()
 
-    assert '<option value="split">Split into Parts…</option>' in rows_of(page, t)
+    assert '<option value="split">Split into Parts…</option>' in rows_of(page, transaction)
     # The chip panel's own row, and the editor it opens.
     assert "data-split-open>" in page
     assert 'class="split-editor"' in page
@@ -362,9 +388,9 @@ def test_in_the_drill_down_the_split_is_in_total_and_only_the_counted_part_stand
         "/spending/transactions/", request_params(period="2026-09", category=food.pk)
     ).content.decode()
 
-    rows = rows_of(page, hypermarket)
-    assert "txn is-split in-total" in rows
-    assert re.search(r"−80,00.€<small>in total</small>", rows)
+    row_html = rows_of(page, hypermarket)
+    assert "txn is-split in-total" in row_html
+    assert re.search(r"−80,00.€<small>in total</small>", row_html)
     assert [shown for shown, _outcome, _amount in part_rows(page, hypermarket)] == ["em", "dim"]
     assert "For a Split, only its Food Part counts here." in page
 
@@ -402,9 +428,12 @@ def review_split(
     return client.post(
         "/review/split/",
         {
-            "transaction": [t.pk for t in rides],
-            "subcategory": [s.pk for s in subcategories],
-            **{f"amount-{t.pk}": typed for t, typed in zip(rides, amounts, strict=True)},
+            "transaction": [transaction.pk for transaction in rides],
+            "subcategory": [subcategory.pk for subcategory in subcategories],
+            **{
+                f"amount-{transaction.pk}": typed
+                for transaction, typed in zip(rides, amounts, strict=True)
+            },
         },
         HTTP_HX_REQUEST="true",
     )
@@ -420,7 +449,7 @@ def test_the_review_queue_offers_to_split_a_group_as_one(
     assert script
     data = json.loads(script[1])
     assert data["url"] == "/review/split/"
-    assert [(r["pk"], r["amount"]) for r in data["rows"]] == [
+    assert [(row["pk"], row["amount"]) for row in data["rows"]] == [
         (bolt[0].pk, "-6.90"),
         (bolt[1].pk, "-14.40"),
     ]
@@ -429,7 +458,7 @@ def test_the_review_queue_offers_to_split_a_group_as_one(
 def test_a_group_is_split_in_one_save_and_undo_puts_the_whole_group_back(
     logged_in_client: Client, bolt: list[Transaction]
 ) -> None:
-    transport = sub("Transport", "Public transport & car sharing")
+    transport = subcategory_named("Transport", "Public transport & car sharing")
 
     response = review_split(
         logged_in_client,
@@ -448,11 +477,13 @@ def test_a_group_is_split_in_one_save_and_undo_puts_the_whole_group_back(
     assert announced(response).startswith("Saved 2 × Bolt.eu as a Split into 2 Parts.")
 
     logged_in_client.post(
-        "/review/undo/", {"transaction": [t.pk for t in bolt]}, HTTP_HX_REQUEST="true"
+        "/review/undo/",
+        {"transaction": [transaction.pk for transaction in bolt]},
+        HTTP_HX_REQUEST="true",
     )
-    for t in bolt:
-        t.refresh_from_db()
-        assert t.is_unresolved
+    for transaction in bolt:
+        transaction.refresh_from_db()
+        assert transaction.is_unresolved
     assert not Part.objects.exists()
 
 
@@ -477,9 +508,11 @@ def test_a_refused_group_split_names_the_transaction_and_saves_none(
 def test_a_split_decided_in_the_review_queue_shows_its_parts(
     logged_in_client: Client, account: Account
 ) -> None:
-    t = add(account, "-80.00")
+    transaction = add(account, "-80.00")
 
-    response = review_split(logged_in_client, [t], groceries(), household(), amounts=[["50", "30"]])
+    response = review_split(
+        logged_in_client, [transaction], groceries(), household(), amounts=[["50", "30"]]
+    )
 
     page = response.content.decode()
     assert "Saved as a Split into 2 Parts" in page

@@ -23,36 +23,35 @@ class Count:
 
 def domain_counts(summary: ImportSummary) -> list[Count]:
     """The counts of one imported Statement. Zero reads "No …"; a count that only sometimes applies is left out."""
-    s = summary
-    transfers = s.paired_count + s.one_sided_count
+    transfers = summary.paired_count + summary.one_sided_count
 
-    def count(n: int, text: str) -> Count:
-        return Count(number_format(n, force_grouping=True), text)
+    def count(number: int, text: str) -> Count:
+        return Count(number_format(number, force_grouping=True), text)
 
     counts = [
         count(
-            s.imported_count,
-            ngettext("Transaction imported", "Transactions imported", s.imported_count),
+            summary.imported_count,
+            ngettext("Transaction imported", "Transactions imported", summary.imported_count),
         ),
         count(
-            s.duplicate_count,
+            summary.duplicate_count,
             ngettext(
                 "Duplicate skipped: already imported from an earlier Statement",
                 "Duplicates skipped: already imported from an earlier Statement",
-                s.duplicate_count,
+                summary.duplicate_count,
             ),
         )
-        if s.duplicate_count
+        if summary.duplicate_count
         else Count(_("No"), _("Duplicates"), zero=True),
     ]
-    if s.skipped_count:
+    if summary.skipped_count:
         counts.append(
             count(
-                s.skipped_count,
+                summary.skipped_count,
                 ngettext(
                     "card payment still pending or declined, left out",
                     "card payments still pending or declined, left out",
-                    s.skipped_count,
+                    summary.skipped_count,
                 ),
             )
         )
@@ -64,49 +63,49 @@ def domain_counts(summary: ImportSummary) -> list[Count]:
                 "Transfers recognised: %(paired)s paired, %(one_sided)s one-sided",
                 transfers,
             )
-            % {"paired": s.paired_count, "one_sided": s.one_sided_count},
+            % {"paired": summary.paired_count, "one_sided": summary.one_sided_count},
         )
         if transfers
         else Count(_("No"), _("Transfers"), zero=True)
     )
-    if s.converted_count:
+    if summary.converted_count:
         counts.append(
             count(
-                s.converted_count,
+                summary.converted_count,
                 ngettext(
                     "categorized Transaction is now a Transfer",
                     "categorized Transactions are now Transfers",
-                    s.converted_count,
+                    summary.converted_count,
                 ),
             )
         )
-    if s.ambiguous_count:
+    if summary.ambiguous_count:
         counts.append(
             count(
-                s.ambiguous_count,
+                summary.ambiguous_count,
                 ngettext(
                     "Transfer has several possible other sides, so it waits in the Review queue",
                     "Transfers have several possible other sides, so they wait in the Review queue",
-                    s.ambiguous_count,
+                    summary.ambiguous_count,
                 ),
             )
         )
     counts.append(
-        count(s.rule_count, _("categorized by Rules"))
-        if s.rule_count
+        count(summary.rule_count, _("categorized by Rules"))
+        if summary.rule_count
         else Count(_("No"), _("Transactions categorized by Rules"), zero=True)
     )
     counts.append(
         Count(
-            number_format(s.awaiting_count, force_grouping=True),
+            number_format(summary.awaiting_count, force_grouping=True),
             ngettext(
                 "waits for suggestions and review",
                 "wait for suggestions and review",
-                s.awaiting_count,
+                summary.awaiting_count,
             ),
             links_review=True,
         )
-        if s.awaiting_count
+        if summary.awaiting_count
         else Count(_("No"), _("Transactions wait for suggestions and review"), zero=True)
     )
     return counts
@@ -126,12 +125,12 @@ class Banner:
 
 def banner(results: list[FileResult], *, needs_account: int) -> Banner:
     """Returns the Banner for a set of file results, counting what was imported, waits for review, needs an Account, wasn't imported or was already imported."""
-    summaries = [r.summary for r in results if r.summary]
-    rejections = [r.rejection for r in results if r.rejection]
-    already = sum(r.already_imported for r in rejections)
+    summaries = [result.summary for result in results if result.summary]
+    rejections = [result.rejection for result in results if result.rejection]
+    already = sum(result.already_imported for result in rejections)
     not_imported = len(rejections) - already
-    imported = sum(s.imported_count for s in summaries)
-    to_review = sum(s.awaiting_count for s in summaries)
+    imported = sum(summary.imported_count for summary in summaries)
+    to_review = sum(summary.awaiting_count for summary in summaries)
     if summaries:
         # Two counts, each with its own plural.
         headline = _("%(transactions)s %(files)s") % {

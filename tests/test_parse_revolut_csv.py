@@ -26,8 +26,15 @@ def test_revolut_csv_rows() -> None:
     rows = parse(FIXTURE, "csv").rows
 
     assert [
-        (r.date, r.amount, r.description, r.counterparty_name, r.running_balance, r.is_fee)
-        for r in rows
+        (
+            row.date,
+            row.amount,
+            row.description,
+            row.counterparty_name,
+            row.running_balance,
+            row.is_fee,
+        )
+        for row in rows
     ] == [
         (date(2026, 6, 1), Decimal("-4.50"), "Hiša kave", "", Decimal("495.50"), False),
         (
@@ -45,7 +52,7 @@ def test_revolut_csv_rows() -> None:
         (date(2026, 6, 10), Decimal("25.00"), "Čevljar", "", Decimal("2164.98"), False),
         (date(2026, 6, 11), Decimal("-12.34"), "Mercator Žalec", "", Decimal("2152.64"), False),
     ]
-    assert all(r.counterparty_iban == "" and r.reference == "" for r in rows)
+    assert all(row.counterparty_iban == "" and row.reference == "" for row in rows)
 
 
 def test_revolut_csv_keeps_the_whole_line_in_raw() -> None:

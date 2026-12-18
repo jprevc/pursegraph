@@ -56,9 +56,9 @@ def _roles() -> dict:
         .objects.prefetch_related(Prefetch("accounts", queryset=Account.objects.order_by("name")))
         .order_by("username")
     )
-    admins = [m for m in members if m.is_active and m.is_admin]
-    for m in members:
-        m.last_admin = len(admins) == 1 and m in admins  # type: ignore[attr-defined]
+    admins = [member for member in members if member.is_active and member.is_admin]
+    for member in members:
+        member.last_admin = len(admins) == 1 and member in admins  # type: ignore[attr-defined]
     return {
         "only_active_member": not others_invited(),
         "groups": [
@@ -74,13 +74,15 @@ def _roles() -> dict:
                 "key": "members",
                 "title": _("Members"),
                 "text": _("Import their Statements, work the Review queue and read the Dashboard."),
-                "members": [m for m in members if m.is_active and not m.is_admin],
+                "members": [
+                    member for member in members if member.is_active and not member.is_admin
+                ],
             },
             {
                 "key": "deactivated",
                 "title": _("Deactivated"),
                 "text": _("Can't log in. What they imported and decided stays."),
-                "members": [m for m in members if not m.is_active],
+                "members": [member for member in members if not member.is_active],
             },
         ],
         "page_title": _("Members"),

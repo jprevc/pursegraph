@@ -75,11 +75,11 @@ def move_subcategory(subcategory: Subcategory, direction: str) -> None:
 
 def _move(siblings, item, direction):
     """Swaps `item` with its neighbour in `direction` ("up" or "down") and renumbers the siblings."""
-    i = siblings.index(item)
-    j = i - 1 if direction == "up" else i + 1
-    if not 0 <= j < len(siblings):
+    index = siblings.index(item)
+    neighbour_index = index - 1 if direction == "up" else index + 1
+    if not 0 <= neighbour_index < len(siblings):
         return
-    siblings[i], siblings[j] = siblings[j], siblings[i]
+    siblings[index], siblings[neighbour_index] = siblings[neighbour_index], siblings[index]
     for position, sibling in enumerate(siblings):
         sibling.position = position
     type(item).objects.bulk_update(siblings, ["position"])
@@ -123,8 +123,12 @@ def _move_parts(subcategory: Subcategory, catch_all: Subcategory) -> None:
     totals = list(merged.values("transaction").annotate(total=Sum("amount")))
     merged.delete()
     Part.objects.bulk_create(
-        Part(transaction_id=t["transaction"], subcategory=catch_all, amount=t["total"])
-        for t in totals
+        Part(
+            transaction_id=merged_total["transaction"],
+            subcategory=catch_all,
+            amount=merged_total["total"],
+        )
+        for merged_total in totals
     )
     alone = (
         Part.objects.filter(transaction__in=split_pks)
@@ -134,10 +138,10 @@ def _move_parts(subcategory: Subcategory, catch_all: Subcategory) -> None:
         .values("transaction")
     )
     plain = list(Transaction.objects.filter(pk__in=alone))
-    for t in plain:
-        part = t.parts.get()
+    for plain_transaction in plain:
+        part = plain_transaction.parts.get()
         part.delete()
-        Transaction.objects.filter(pk=t.pk).update(
+        Transaction.objects.filter(pk=plain_transaction.pk).update(
             subcategory=part.subcategory,
             is_split=False,
             source=Source.MANUAL,
@@ -169,10 +173,10 @@ def delete_category(category: Category) -> None:
 def deletion_refused(category: Category) -> str:
     """Why a Category from `with_counts` can't be deleted, in the Categories page's words; "" when nothing uses it."""
     subcategories = list(category.subcategories.all())
-    transactions = sum(s.transaction_count for s in subcategories)  # type: ignore[attr-defined]
-    rules = sum(s.rule_count for s in subcategories)  # type: ignore[attr-defined]
+    transactions = sum(subcategory.transaction_count for subcategory in subcategories)  # type: ignore[attr-defined]
+    rules = sum(subcategory.rule_count for subcategory in subcategories)  # type: ignore[attr-defined]
     if transactions:
-        catch_all = next(s for s in subcategories if s.is_catch_all)
+        catch_all = next(subcategory for subcategory in subcategories if subcategory.is_catch_all)
         return ngettext(
             "%(category)s still has %(count)d Transaction. Delete its Subcategories first, then recategorize what "
             "is left in %(catch_all)s.",

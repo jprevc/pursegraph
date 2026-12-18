@@ -86,8 +86,10 @@ def test_a_month_shows_the_12_months_ending_with_it(
 
 def table_head(page: str) -> list[str]:
     return [
-        html.unescape(c)
-        for c in re.findall(r"<th[^>]*>([^<]*)</th>", page.split("<thead>")[1].split("</thead>")[0])
+        html.unescape(heading)
+        for heading in re.findall(
+            r"<th[^>]*>([^<]*)</th>", page.split("<thead>")[1].split("</thead>")[0]
+        )
     ]
 
 
@@ -163,6 +165,8 @@ def test_a_months_drill_down_reaches_beyond_the_month(
     logged_in_client: Client, household: dict[str, Member]
 ) -> None:
     food = category_key("Food")
-    rows = drill_rows(logged_in_client, "/trends/transactions/", {"period": "2026-09", "key": food})
+    descriptions = drill_rows(
+        logged_in_client, "/trends/transactions/", {"period": "2026-09", "key": food}
+    )
 
-    assert rows == ["August groceries", "Mercator", "Gostilna", "Spar"]
+    assert descriptions == ["August groceries", "Mercator", "Gostilna", "Spar"]

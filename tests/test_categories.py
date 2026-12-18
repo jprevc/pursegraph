@@ -41,11 +41,11 @@ def cards(page: str) -> dict[str, list[tuple[str, int, list[str]]]]:
     return {
         name.strip(): [
             (
-                html.unescape(sub.strip()),
+                html.unescape(subcategory.strip()),
                 int(count),
                 re.findall(r'<span class="tag[^"]*">([^<]*)<', tags),
             )
-            for sub, tags, count in re.findall(
+            for subcategory, tags, count in re.findall(
                 r'<li><span class="sub-name">([^<]*)(.*?)</span><span class="fig">(\d+)</span></li>',
                 body,
                 re.S,
@@ -63,8 +63,8 @@ def category_order(client: Client) -> list[str]:
 def catch_alls(client: Client) -> dict[str, list[str]]:
     """Each Category's catch-all Subcategory, as the Categories page shows them."""
     return {
-        category: [sub for sub, _, tags in subs if "catch-all" in tags]
-        for category, subs in cards(client.get("/categories/").content.decode()).items()
+        category: [subcategory for subcategory, _, tags in subcategories if "catch-all" in tags]
+        for category, subcategories in cards(client.get("/categories/").content.decode()).items()
     }
 
 
@@ -72,7 +72,7 @@ def test_the_default_categories_are_seeded_in_order(admin_client: Client) -> Non
     shown = cards(admin_client.get("/categories/").content.decode())
 
     assert list(shown) == DEFAULTS
-    names = {sub for subs in shown.values() for sub, _, _ in subs}
+    names = {subcategory for subcategories in shown.values() for subcategory, _, _ in subcategories}
     assert {
         "Groceries",
         "Rent / mortgage",
@@ -81,7 +81,12 @@ def test_the_default_categories_are_seeded_in_order(admin_client: Client) -> Non
         "Payments to people",
         "Salary",
     } <= names
-    tagged = [(c, sub) for c, subs in shown.items() for sub, _, tags in subs if "bank fees" in tags]
+    tagged = [
+        (category, subcategory)
+        for category, subcategories in shown.items()
+        for subcategory, _, tags in subcategories
+        if "bank fees" in tags
+    ]
     assert tagged == [("Finance", "Bank fees")]
 
 
@@ -206,7 +211,7 @@ def test_reordering_subcategories_keeps_the_catch_all_last(admin_client: Client)
     )
 
     finance = card(admin_client.get("/categories/").content.decode(), "Finance")
-    assert [sub for sub, _ in finance] == [
+    assert [subcategory for subcategory, _ in finance] == [
         "Insurance (non-health)",
         "Bank fees",
         "Taxes & fines",
@@ -260,7 +265,7 @@ def test_an_empty_category_can_be_deleted(admin_client: Client) -> None:
 
 def card(page: str, name: str) -> list[tuple[str, int]]:
     """The read-only card of Category `name`: its Subcategories with their Transaction counts."""
-    return [(sub, count) for sub, count, _ in cards(page)[name]]
+    return [(subcategory, count) for subcategory, count, _ in cards(page)[name]]
 
 
 def test_a_card_counts_each_subcategorys_transactions(admin_client: Client) -> None:
@@ -268,10 +273,10 @@ def test_a_card_counts_each_subcategorys_transactions(admin_client: Client) -> N
     for description in ("Mercator", "Spar"):
         make_transaction(description, subcategory=groceries, source=Source.MANUAL)
 
-    rows = card(admin_client.get("/categories/").content.decode(), "Food")
+    subcategory_counts = card(admin_client.get("/categories/").content.decode(), "Food")
 
-    assert rows[0] == ("Groceries", 2)
-    assert rows[-1] == ("Other", 0)
+    assert subcategory_counts[0] == ("Groceries", 2)
+    assert subcategory_counts[-1] == ("Other", 0)
 
 
 HTMX = {"HX-Request": "true"}

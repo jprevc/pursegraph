@@ -116,7 +116,11 @@ def import_statements(request):
             choosing = "account" in request.POST
             created: dict[str, Account] = {}
             for statement in sorted(
-                checked, key=lambda c: (c.parsed.period_start, c.parsed.period_end)
+                checked,
+                key=lambda checked_statement: (
+                    checked_statement.parsed.period_start,
+                    checked_statement.parsed.period_end,
+                ),
             ):
                 account: Account | NewAccount
                 if statement.account and not choosing:
@@ -144,7 +148,11 @@ def import_statements(request):
                         created[statement.parsed.bank] = summary.account
 
     said = banner(results, needs_account=len(pending)) if before is not None else None
-    rejected = [r for r in results if r.rejection and not r.rejection.already_imported]
+    rejected = [
+        file_result
+        for file_result in results
+        if file_result.rejection and not file_result.rejection.already_imported
+    ]
     response = render(
         request,
         "ledger/_import.html" if wants_the_fragment_alone(request) else "ledger/import.html",
@@ -153,9 +161,15 @@ def import_statements(request):
             "banner": said,
             "pending": pending,
             "rejected": rejected,
-            "already": [r for r in results if r.rejection and r.rejection.already_imported],
+            "already": [
+                file_result
+                for file_result in results
+                if file_result.rejection and file_result.rejection.already_imported
+            ],
             "tray_count": len(pending) + len(rejected),
-            **_board(before, [r.summary for r in results if r.summary]),
+            **_board(
+                before, [file_result.summary for file_result in results if file_result.summary]
+            ),
             "board_page": "import",
             "page_title": _("Import"),
             "alone": wants_the_fragment_alone(request),
@@ -193,9 +207,9 @@ def _board(before: dict[int, list[DateRange]] | None, summaries: list) -> dict:
     )
     ranges = {account.pk: coverage(account.statements.all()) for account in accounts}
     today = timezone.localdate()
-    starts = [r[0].start for r in ranges.values() if r]
+    starts = [account_ranges[0].start for account_ranges in ranges.values() if account_ranges]
     axis = Axis(min(starts), today) if starts else None
-    rows = []
+    account_timelines = []
     for account in accounts:
         covered = ranges[account.pk]
         stretches = (
@@ -207,21 +221,21 @@ def _board(before: dict[int, list[DateRange]] | None, summaries: list) -> dict:
             if axis and covered
             else []
         )
-        rows.append(
+        account_timelines.append(
             {
                 "account": account,
                 "statements": account.statements.all(),
                 "stretches": stretches,
-                "gaps": [s for s in stretches if s.is_gap],
+                "gaps": [stretch for stretch in stretches if stretch.is_gap],
                 "tracked_from": covered[0].start if covered else None,
                 "results": [
-                    {"summary": s, "counts": domain_counts(s)}
-                    for s in summaries
-                    if s.account.pk == account.pk
+                    {"summary": summary, "counts": domain_counts(summary)}
+                    for summary in summaries
+                    if summary.account.pk == account.pk
                 ],
             }
         )
-    return {"axis": axis, "ticks": axis.ticks() if axis else [], "rows": rows}
+    return {"axis": axis, "ticks": axis.ticks() if axis else [], "rows": account_timelines}
 
 
 def _account_step(statement: CheckedStatement, account_form: AccountForm) -> dict:
@@ -326,7 +340,7 @@ def _board_alone(request, page: str, **context):
 
 
 def _ranges_said(ranges: list[DateRange]) -> str:
-    return ", ".join(figures.date_range(r.start, r.end) for r in ranges)
+    return ", ".join(figures.date_range(date_range.start, date_range.end) for date_range in ranges)
 
 
 def _pk_or_none(value: str | None) -> int | None:
@@ -418,8 +432,8 @@ def transactions(request):
     band; the sidebar swaps the whole page into the main area."""
     choice = facets.Choice.from_query(request.GET)
     count, money_out, money_in = facets.totals(choice)
-    rows = facets.rows(choice).select_related(*_ROW_RELATED)
-    paginator = Paginator(rows, TRANSACTIONS_PER_PAGE)
+    shown_transactions = facets.choice_transactions(choice).select_related(*_ROW_RELATED)
+    paginator = Paginator(shown_transactions, TRANSACTIONS_PER_PAGE)
     page = paginator.get_page(request.GET.get("page"))
     groups = facets.rail(choice, facets.counts(choice), count)
     names = facets.named(choice, groups)
@@ -545,38 +559,42 @@ def review_queue(request):
 
 
 def _posted_pks(request) -> list[int] | None:
-    pks = request.POST.getlist("transaction")
-    if not pks or not all(pk.isdigit() for pk in pks):
+    transaction_pks = request.POST.getlist("transaction")
+    if not transaction_pks or not all(pk.isdigit() for pk in transaction_pks):
         return None
-    return sorted(int(pk) for pk in pks)
+    return sorted(int(pk) for pk in transaction_pks)
 
 
-def _group_key(pks: list[int]) -> str:
-    return ",".join(map(str, pks))
+def _group_key(transaction_pks: list[int]) -> str:
+    return ",".join(map(str, transaction_pks))
 
 
 @require_POST
 def review_decide(request):
     """Gives a group the outcome posted, as OutcomeForm takes it, all of it or none: the group's Transactions still in
     the Review queue; any decided since are left alone. Undo puts the whole group back."""
-    pks = _posted_pks(request)
-    if pks is None:
+    transaction_pks = _posted_pks(request)
+    if transaction_pks is None:
         return HttpResponseBadRequest()
     with db_transaction.atomic():
         waiting = Transaction.objects.select_for_update().filter(
-            pk__in=Transaction.objects.in_review_queue().filter(pk__in=pks).values("pk")
+            pk__in=Transaction.objects.in_review_queue().filter(pk__in=transaction_pks).values("pk")
         )
         forms = [OutcomeForm(request.POST, transaction=t) for t in waiting]
         if not all(form.is_valid() for form in forms):
             return HttpResponseBadRequest()
         before = []
         for form in forms:
-            t = form.transaction
+            transaction = form.transaction
             before += outcomes.snapshot(
-                t, t.counterpart, form.candidates.get(form.cleaned_data["outcome"])
+                transaction,
+                transaction.counterpart,
+                form.candidates.get(form.cleaned_data["outcome"]),
             )
             form.save()
-    return _review_decided(request, pks, sorted(form.transaction.pk for form in forms), before)
+    return _review_decided(
+        request, transaction_pks, sorted(form.transaction.pk for form in forms), before
+    )
 
 
 @require_POST
@@ -584,31 +602,33 @@ def review_split(request):
     """Splits a group into the Parts posted, as `ledger.forms.split_parts` reads them: the Subcategories once, an
     amount of each for every Transaction still in the Review queue. All of them or none; Undo puts the whole group
     back. A refusal is a 400 whose text names the first Transaction it was about."""
-    pks = _posted_pks(request)
-    if pks is None:
+    transaction_pks = _posted_pks(request)
+    if transaction_pks is None:
         return HttpResponseBadRequest()
     before: list[dict] = []
     try:
         with db_transaction.atomic():
             waiting = Transaction.objects.select_for_update().filter(
-                pk__in=Transaction.objects.in_review_queue().filter(pk__in=pks).values("pk")
+                pk__in=Transaction.objects.in_review_queue()
+                .filter(pk__in=transaction_pks)
+                .values("pk")
             )
-            for t in waiting:
+            for transaction in waiting:
                 try:
-                    before += outcomes.split(t, split_parts(request.POST, t))
+                    before += outcomes.split(transaction, split_parts(request.POST, transaction))
                 except outcomes.SplitRefused as refused:
-                    if len(pks) == 1:
+                    if len(transaction_pks) == 1:
                         raise
                     raise outcomes.SplitRefused(
-                        f"{figures.day(t.date)} · {figures.money(abs(t.amount))}: {refused}"
+                        f"{figures.day(transaction.date)} · {figures.money(abs(transaction.amount))}: {refused}"
                     ) from refused
     except outcomes.SplitRefused as refused:
         return HttpResponseBadRequest(str(refused), content_type="text/plain; charset=utf-8")
-    decided = sorted(s["pk"] for s in before if s["pk"] in pks)
-    return _review_decided(request, pks, decided, before)
+    decided = sorted(state["pk"] for state in before if state["pk"] in transaction_pks)
+    return _review_decided(request, transaction_pks, decided, before)
 
 
-def _review_decided(request, pks: list[int], decided: list[int], before: list[dict]):
+def _review_decided(request, transaction_pks: list[int], decided: list[int], before: list[dict]):
     """After the group `pks` was decided, `decided` those still waiting: kept for Undo and for Show resolved, and the
     group open again with what was saved said."""
     if decided:
@@ -619,7 +639,7 @@ def _review_decided(request, pks: list[int], decided: list[int], before: list[di
         undo = request.session.get(REVIEW_UNDO_SESSION_KEY, {})
         undo[_group_key(decided)] = before
         request.session[REVIEW_UNDO_SESSION_KEY] = dict(list(undo.items())[-UNDO_KEPT:])
-    group = review.group_of(decided or pks)
+    group = review.group_of(decided or transaction_pks)
     if group is None:
         return HttpResponseBadRequest()
     if not decided:
@@ -667,10 +687,10 @@ def _left_to_review(count: int) -> str:
 @require_POST
 def review_undo(request):
     """Puts back the outcomes a group's decision replaced, the whole group at once, and opens it again."""
-    pks = _posted_pks(request)
-    if pks is None:
+    transaction_pks = _posted_pks(request)
+    if transaction_pks is None:
         return HttpResponseBadRequest()
-    key = _group_key(pks)
+    key = _group_key(transaction_pks)
     before = request.session.get(REVIEW_UNDO_SESSION_KEY, {}).pop(key, None)
     request.session.modified = True
     if before is None:
@@ -684,7 +704,7 @@ def review_undo(request):
         for decided in request.session.get(REVIEW_DECIDED_SESSION_KEY, [])
         if _group_key(decided) != key
     ]
-    group = review.group_of(pks)
+    group = review.group_of(transaction_pks)
     if group is None:
         return HttpResponseBadRequest()
     said = _("Undone. %(description)s is back in the Review queue.") % {
@@ -699,15 +719,19 @@ def _review(request, *, selected: int | None, opened: bool, focus: str, resolved
     decided_pks = request.session.get(REVIEW_DECIDED_SESSION_KEY, [])
     decided = [
         group
-        for pks in decided_pks
-        if (group := review.group_of(pks)) is not None and not group.waiting
+        for decided_group_pks in decided_pks
+        if (group := review.group_of(decided_group_pks)) is not None and not group.waiting
     ]
     # With nothing waiting, the end state shows, unless a group decided just now is opened.
     group = next(
-        (g for g in [*waiting, *decided] if selected in g.pks and (waiting or opened)),
+        (
+            candidate
+            for candidate in [*waiting, *decided]
+            if selected in candidate.transaction_pks and (waiting or opened)
+        ),
         waiting[0] if waiting else None,
     )
-    count = sum(g.size for g in waiting)
+    count = sum(waiting_group.size for waiting_group in waiting)
     context = {
         "groups": review.sorted_groups([*waiting, *decided]) if resolved else waiting,
         "waiting_count": len(waiting),
@@ -725,7 +749,11 @@ def _review(request, *, selected: int | None, opened: bool, focus: str, resolved
         "listed": bool(waiting or decided),
     }
     if not waiting:
-        context.update(_queue_clear([pk for pks in decided_pks for pk in pks], decided))
+        context.update(
+            _queue_clear(
+                [pk for decided_group_pks in decided_pks for pk in decided_group_pks], decided
+            )
+        )
     if group is not None:
         context.update(_group_detail(group))
     alone = wants_the_fragment_alone(request)
@@ -752,7 +780,7 @@ def _queue_summary(count: int, groups: int) -> str:
 
 def _group_detail(group: review.Group) -> dict:
     """What deciding `group` offers: what was used last time and the other outcomes, the suggested one left out."""
-    last = review.last_time(group.description, exclude=group.pks)
+    last = review.last_time(group.description, exclude=group.transaction_pks)
     suggested = str(group.suggestion.pk) if group.suggestion else None
     used_last = last if last and last.outcome != suggested else None
     left_out = {suggested, used_last.outcome if used_last else None}
@@ -761,7 +789,11 @@ def _group_detail(group: review.Group) -> dict:
         "last": last,
         "used_last": used_last,
         "categories": picker["categories"],
-        "most_used": [s for s in picker["most_used"] if str(s.pk) not in left_out],
+        "most_used": [
+            subcategory
+            for subcategory in picker["most_used"]
+            if str(subcategory.pk) not in left_out
+        ],
         "candidates": group.newest.pairing_candidates() if group.ambiguous else [],
         # What the Split editor (static/split.js) opens with: the Transactions still waiting, Part 1 the Suggestion.
         "split_group": {
@@ -770,13 +802,13 @@ def _group_detail(group: review.Group) -> dict:
             "first": group.suggestion.pk if group.suggestion else None,
             "rows": [
                 {
-                    "pk": t.pk,
-                    "amount": str(t.amount),
-                    "date": figures.day(t.date),
-                    "account": t.account.name,
+                    "pk": transaction.pk,
+                    "amount": str(transaction.amount),
+                    "date": figures.day(transaction.date),
+                    "account": transaction.account.name,
                 }
-                for t in group.transactions
-                if t.is_unresolved or t.ambiguous_pairing
+                for transaction in group.transactions
+                if transaction.is_unresolved or transaction.ambiguous_pairing
             ],
         },
     }
@@ -787,7 +819,7 @@ def _queue_clear(decided_pks: list[int], decided: list[review.Group]) -> dict:
     completed = review.completed_month(decided_pks) if decided_pks else None
     current = periods.today().replace(day=1)
     return {
-        "decided_now": sum(g.size for g in decided),
+        "decided_now": sum(group.size for group in decided),
         "completed_month": completed,
         "current_month": current,
     }
@@ -847,8 +879,10 @@ def transactions_bulk(request):
     pairings still to settle are skipped and counted. One Undo, kept in the session, restores them all. Nothing
     selected or an unknown Subcategory changes nothing and says so."""
     back = redirect(_bulk_next(request))
-    pks = {int(pk) for pk in request.POST.getlist("transaction") if _ASCII_DIGITS.fullmatch(pk)}
-    if not pks:
+    transaction_pks = {
+        int(pk) for pk in request.POST.getlist("transaction") if _ASCII_DIGITS.fullmatch(pk)
+    }
+    if not transaction_pks:
         messages.error(request, _("Select Transactions first. Nothing changed."))
         return back
     value = request.POST.get("outcome", "")
@@ -863,16 +897,16 @@ def transactions_bulk(request):
     before: list[dict] = []
     with db_transaction.atomic():
         plain = Transaction.objects.select_for_update().filter(
-            pk__in=pks,
+            pk__in=transaction_pks,
             is_transfer=False,
             is_split=False,
             ambiguous_pairing=False,
             counterpart__isnull=True,
         )
-        for t in plain:
-            before += outcomes.snapshot(t)
-            t.set_outcome(subcategory, source=Source.MANUAL)
-    skipped = len(pks) - len(before)
+        for transaction in plain:
+            before += outcomes.snapshot(transaction)
+            transaction.set_outcome(subcategory, source=Source.MANUAL)
+    skipped = len(transaction_pks) - len(before)
     said = ngettext(
         "Saved %(count)d Transaction as %(outcome)s.",
         "Saved %(count)d Transactions as %(outcome)s.",
@@ -943,7 +977,7 @@ def transaction_split(request, pk):
 class _List(NamedTuple):
     """A list of Transaction rows: its Transactions as its rows show them, and whether it is a drill-down."""
 
-    rows: QuerySet[Transaction]
+    transactions: QuerySet[Transaction]
     drill: bool
 
 
@@ -957,7 +991,10 @@ def _list_at(listed: str) -> _List | None:
     query = QueryDict(address.query)
     if match.func is transactions:
         return _List(
-            facets.rows(facets.Choice.from_query(query)).select_related(*_ROW_RELATED), False
+            facets.choice_transactions(facets.Choice.from_query(query)).select_related(
+                *_ROW_RELATED
+            ),
+            False,
         )
     if match.func is drill_down:
         return _List(drill_rows(match.kwargs["view"], query).select_related(*_ROW_RELATED), True)
@@ -990,7 +1027,7 @@ def _transaction_row(request, pk: int, *, saved=False) -> tuple[HttpResponse, Tr
     it is in that list; else with every Part counted."""
     listed = request.POST.get("listed", "")
     shown_in = _list_at(listed)
-    transaction = shown_in.rows.filter(pk=pk).first() if shown_in else None
+    transaction = shown_in.transactions.filter(pk=pk).first() if shown_in else None
     if transaction is None:
         transaction = Transaction.objects.with_counted().select_related(*_ROW_RELATED).get(pk=pk)
     row = render(
@@ -1058,13 +1095,15 @@ def _categories(editing: int | None, drafts, moved: tuple[int, str] | None) -> l
         category.save_form = f"save-{category.pk}"  # type: ignore[attr-defined]
         category.draft = drafts.get("name", category.name)  # type: ignore[attr-defined]
         category.refusal = category_edits.deletion_refused(category)  # type: ignore[attr-defined]
-        movable = [s for s in subcategories if not s.is_catch_all]
-        for s in subcategories:
-            s.draft = drafts.get(f"sub-{s.pk}", s.name)  # type: ignore[attr-defined]
+        movable = [subcategory for subcategory in subcategories if not subcategory.is_catch_all]
+        for subcategory in subcategories:
+            subcategory.draft = drafts.get(f"sub-{subcategory.pk}", subcategory.name)  # type: ignore[attr-defined]
         if moved:
-            at = next((i for i, s in enumerate(movable) if s.pk == moved[0]), None)
-            if at is not None:
-                movable[at].focus = _focused_move(moved[1], at + 1, len(movable))  # type: ignore[attr-defined]
+            position = next(
+                (i for i, subcategory in enumerate(movable) if subcategory.pk == moved[0]), None
+            )
+            if position is not None:
+                movable[position].focus = _focused_move(moved[1], position + 1, len(movable))  # type: ignore[attr-defined]
     return categories
 
 
@@ -1131,7 +1170,7 @@ def save_category(request, pk):
     """Saves the names of a Category and its Subcategories (`name`, and `sub-<id>` for each), then closes it."""
     category = get_object_or_404(Category, pk=pk)
     names: dict[str, Category | Subcategory] = {"name": category}
-    names |= {f"sub-{s.pk}": s for s in category.subcategories.all()}
+    names |= {f"sub-{subcategory.pk}": subcategory for subcategory in category.subcategories.all()}
     forms = {
         key: NameForm({"name": request.POST.get(key, item.name)}) for key, item in names.items()
     }
@@ -1250,10 +1289,14 @@ def _confirm_category_delete(request, editing: int, confirm):
     Subcategories (its id): alone for HTMX, else the page with that Category open and the confirmation in it."""
     if not wants_the_fragment_alone(request):
         return _categories_page(request, editing=editing, confirm=confirm)
-    category = next(c for c in _categories(editing, {}, None) if c.pk == editing)
+    category = next(
+        candidate for candidate in _categories(editing, {}, None) if candidate.pk == editing
+    )
     if confirm == "category":
         return render(request, "ledger/_confirm_delete_category.html", {"category": category})
-    subcategory = next(s for s in category.subcategories.all() if s.pk == confirm)
+    subcategory = next(
+        candidate for candidate in category.subcategories.all() if candidate.pk == confirm
+    )
     subcategory.category = category  # with its catch_all
     return render(request, "ledger/_confirm_delete_subcategory.html", {"subcategory": subcategory})
 
@@ -1287,19 +1330,23 @@ def _suggestions_page(request, *, form=None, lowered=False, confirm=False):
         else []
     )
     bins = [
-        {"start": i * suggestions.BIN_WIDTH, "end": (i + 1) * suggestions.BIN_WIDTH, "count": n}
-        for i, n in enumerate(overview.bins)
+        {"start": i * suggestions.BIN_WIDTH, "end": (i + 1) * suggestions.BIN_WIDTH, "count": count}
+        for i, count in enumerate(overview.bins)
     ]
     tallest = max(3, *overview.bins)
-    for b in bins:
-        b["height"] = round(b["count"] / tallest * 100)
-        b["over"] = b["start"] >= threshold
+    for bin_entry in bins:
+        bin_entry["height"] = round(bin_entry["count"] / tallest * 100)
+        bin_entry["over"] = bin_entry["start"] >= threshold
     chart_said = ngettext(
         "How sure the %(count)d queued suggestion is",
         "How sure the %(count)d queued suggestions are",
         overview.with_suggestion,
     ) % {"count": overview.with_suggestion}
-    filled = ", ".join(_("%(start)d to %(end)d %%: %(count)d") % b for b in bins if b["count"])
+    filled = ", ".join(
+        _("%(start)d to %(end)d %%: %(count)d") % bin_entry
+        for bin_entry in bins
+        if bin_entry["count"]
+    )
     return render(
         request,
         "ledger/suggestion_settings.html",
@@ -1340,10 +1387,12 @@ def _when(moment) -> str:
 @require_POST
 def accept_clearing_suggestions(request):
     """Accepts the offered suggestions, each `accept` a Transaction id, that still clear the threshold."""
-    pks = request.POST.getlist("accept")
-    if not all(pk.isdigit() for pk in pks):
+    transaction_pks = request.POST.getlist("accept")
+    if not all(pk.isdigit() for pk in transaction_pks):
         return HttpResponseBadRequest()
-    _suggestions_accepted(request, suggestions.accept_suggestions_clearing_threshold(map(int, pks)))
+    _suggestions_accepted(
+        request, suggestions.accept_suggestions_clearing_threshold(map(int, transaction_pks))
+    )
     return redirect("suggestion_settings")
 
 
@@ -1532,9 +1581,12 @@ def _rules_context(selected: int | None) -> dict:
         .order_by("position", "id")
     )
     places = rule_edits.places()
-    for r in rules:
-        r.place = places[r.pk]  # type: ignore[attr-defined]
-    rule = next((r for r in rules if r.pk == selected), rules[0] if rules else None)
+    for listed_rule in rules:
+        listed_rule.place = places[listed_rule.pk]  # type: ignore[attr-defined]
+    rule = next(
+        (listed_rule for listed_rule in rules if listed_rule.pk == selected),
+        rules[0] if rules else None,
+    )
     if rule is None:
         return {"rules": rules, "rule": None}
     # What it categorized, even those its conditions no longer match since an edit, then its other matches.
@@ -1544,22 +1596,26 @@ def _rules_context(selected: int | None) -> dict:
         .select_related("account", "subcategory__category", "rule", "counterpart__account")
         .order_by("-date", "-pk")
     )
-    mine = [t for t in matches if t.rule_id == rule.pk and t.source == Source.RULE]
+    mine = [
+        transaction
+        for transaction in matches
+        if transaction.rule_id == rule.pk and transaction.source == Source.RULE
+    ]
     taken = [
         ngettext(
             "%(count)d of its matches goes to Rule %(place)d (%(name)s) above",
             "%(count)d of its matches go to Rule %(place)d (%(name)s) above",
-            n,
+            count,
         )
-        % {"count": n, "place": places[earlier.pk], "name": earlier.name}
-        for earlier, n in rule_edits.taken_above(rule)
+        % {"count": count, "place": places[earlier.pk], "name": earlier.name}
+        for earlier, count in rule_edits.taken_above(rule)
     ]
     return {
         "rules": rules,
         "rule": rule,
         "last_place": len(rules),
         "mine": mine,
-        "others": [t for t in matches if t not in mine],
+        "others": [transaction for transaction in matches if transaction not in mine],
         "taken": "; ".join(taken),
         **outcomes.picker(),
     }
@@ -1619,16 +1675,18 @@ def rule_preview(request):
     return announce(response, _preview_said(context["preview"]))
 
 
-def _preview_said(p: rule_edits.Preview) -> str:
+def _preview_said(preview: rule_edits.Preview) -> str:
     """The preview's new state, read out as the conditions change."""
-    if p.empty:
+    if preview.empty:
         return _("Set a condition to see what it matches.")
-    matched = len(p.change) + len(p.set_by_hand) + len(p.already) + len(p.keep)
+    matched = (
+        len(preview.change) + len(preview.set_by_hand) + len(preview.already) + len(preview.keep)
+    )
     return ngettext(
         "%(count)d Transaction matches, %(changed)d would change.",
         "%(count)d Transactions match, %(changed)d would change.",
         matched,
-    ) % {"count": matched, "changed": len(p.change)}
+    ) % {"count": matched, "changed": len(preview.change)}
 
 
 def _rule_page_context(form, made_from) -> dict:
@@ -1637,12 +1695,15 @@ def _rule_page_context(form, made_from) -> dict:
     :param made_from: the Transaction the Rule is made from, or None.
     """
     draft, chosen = form.draft()
-    p = rule_edits.preview(draft, chosen=chosen, made_from=made_from)
+    preview = rule_edits.preview(draft, chosen=chosen, made_from=made_from)
     places = rule_edits.places()
 
     def with_places(rules):
         """(place, name, how many) for each of the other Rules a preview names."""
-        return [(places[r.pk], r.name, n) for r, n in rules]
+        return [
+            (places[other_rule.pk], other_rule.name, match_count)
+            for other_rule, match_count in rules
+        ]
 
     words = None
     if made_from and not made_from.counterparty_iban:
@@ -1653,20 +1714,20 @@ def _rule_page_context(form, made_from) -> dict:
         "chosen": chosen,
         "made_from": made_from,
         "words": words,
-        "preview": p,
+        "preview": preview,
         "groups": [
-            (_("Will change"), p.change),
+            (_("Will change"), preview.change),
             (
                 _(
                     "Set by hand to something else: kept now, but new ones like them would follow this Rule"
                 ),
-                p.set_by_hand,
+                preview.set_by_hand,
             ),
-            (_("Already %(outcome)s") % {"outcome": draft.outcome_label}, p.already),
-            (_("Keep their outcome"), p.keep),
+            (_("Already %(outcome)s") % {"outcome": draft.outcome_label}, preview.already),
+            (_("Keep their outcome"), preview.keep),
         ],
-        "taken_over": with_places(p.taken_over),
-        "shadowed": with_places(p.shadowed),
+        "taken_over": with_places(preview.taken_over),
+        "shadowed": with_places(preview.shadowed),
         "place": places.get(draft.pk),
     }
 
@@ -1716,11 +1777,11 @@ def delete_rule(request, pk):
             )
         return _rules_page(request, selected=rule.pk, opened=True, confirm=True)
     ids = list(rule_edits.places())
-    at = ids.index(rule.pk)
+    position = ids.index(rule.pk)
     rule.delete()
     said = _("Deleted %(name)s.") % {"name": rule.name}
-    rest = ids[:at] + ids[at + 1 :]
-    following = rest[min(at, len(rest) - 1)] if rest else None
+    rest = ids[:position] + ids[position + 1 :]
+    following = rest[min(position, len(rest) - 1)] if rest else None
     if not wants_the_fragment_alone(request):
         messages.success(request, said)
         return redirect(f"{reverse('rules')}?at={following}" if following else reverse("rules"))

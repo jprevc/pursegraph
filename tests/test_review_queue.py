@@ -13,10 +13,10 @@ from tests.test_import import upload
 
 pytestmark = pytest.mark.django_db
 
-HX = {"HX-Request": "true"}
+HTMX_HEADERS = {"HX-Request": "true"}
 
 
-def sub(category: str, name: str) -> Subcategory:
+def make_subcategory(category: str, name: str) -> Subcategory:
     return Subcategory.objects.get(category__name=category, name=name)
 
 
@@ -26,7 +26,7 @@ def queue(member: Member) -> list[int]:
     last time as something else."""
     revolut = make_account("Ana's Revolut", "revolut", member)
     n26 = make_account("Joint N26", "n26", member)
-    transport = sub("Transport", "Public transport & car sharing")
+    transport = make_subcategory("Transport", "Public transport & car sharing")
     rides = [
         Transaction.objects.create(
             account=account,
@@ -51,10 +51,10 @@ def queue(member: Member) -> list[int]:
         date=date(2026, 8, 14),
         amount="-12.00",
         description="Bolt.eu",
-        subcategory=sub("Leisure", "Hobbies & sport"),
+        subcategory=make_subcategory("Leisure", "Hobbies & sport"),
         source=Source.MANUAL,
     )
-    return [t.pk for t in rides]
+    return [transaction.pk for transaction in rides]
 
 
 def page(client: Client, **params: str | int) -> str:
@@ -63,8 +63,8 @@ def page(client: Client, **params: str | int) -> str:
 
 def groups_listed(content: str) -> list[str]:
     return [
-        " ".join(re.sub(r"<[^>]+>", " ", g).split())
-        for g in re.findall(
+        " ".join(re.sub(r"<[^>]+>", " ", group).split())
+        for group in re.findall(
             r'<span class="g-desc">(.*?)</span>\s*<span class="g-amt', content, re.S
         )
     ]
@@ -81,9 +81,14 @@ def detail_heading(content: str) -> str | None:
 
 
 def decide(
-    client: Client, pks: list[int], outcome: int | str, headers: dict[str, str] | None = None
+    client: Client,
+    transaction_ids: list[int],
+    outcome: int | str,
+    headers: dict[str, str] | None = None,
 ) -> Response:
-    return client.post("/review/decide/", {"transaction": pks, "outcome": outcome}, headers=headers)
+    return client.post(
+        "/review/decide/", {"transaction": transaction_ids, "outcome": outcome}, headers=headers
+    )
 
 
 def announced(response: Response) -> str:
@@ -136,13 +141,15 @@ def test_a_new_description_says_it_is_seen_for_the_first_time(
 
 
 def test_accept_decides_the_whole_group(logged_in_client: Client, queue: list[int]) -> None:
-    transport = sub("Transport", "Public transport & car sharing")
+    transport = make_subcategory("Transport", "Public transport & car sharing")
 
-    response = decide(logged_in_client, queue, transport.pk, headers=HX)
+    response = decide(logged_in_client, queue, transport.pk, headers=HTMX_HEADERS)
 
     assert response.status_code == 200
     rides = Transaction.objects.filter(pk__in=queue)
-    assert {(t.subcategory, t.source) for t in rides} == {(transport, Source.MANUAL)}
+    assert {(transaction.subcategory, transaction.source) for transaction in rides} == {
+        (transport, Source.MANUAL)
+    }
     assert announced(response) == (
         "Saved 3 × Bolt.eu as Transport › Public transport & car sharing. 1 left to review."
     )
@@ -160,7 +167,9 @@ def test_accept_decides_the_whole_group(logged_in_client: Client, queue: list[in
 def test_a_single_transaction_saved_is_not_counted(
     logged_in_client: Client, queue: list[int]
 ) -> None:
-    response = decide(logged_in_client, [transaction_id("Kavarna Zvezda")], "transfer", headers=HX)
+    response = decide(
+        logged_in_client, [transaction_id("Kavarna Zvezda")], "transfer", headers=HTMX_HEADERS
+    )
 
     assert announced(response) == "Saved Kavarna Zvezda as Transfer. 3 left to review."
     content = response.content.decode()
@@ -171,10 +180,10 @@ def test_a_single_transaction_saved_is_not_counted(
 def test_a_transaction_decided_since_is_left_alone(
     logged_in_client: Client, queue: list[int]
 ) -> None:
-    groceries = sub("Food", "Groceries")
+    groceries = make_subcategory("Food", "Groceries")
     Transaction.objects.get(pk=queue[0]).set_outcome(groceries, source=Source.MANUAL)
 
-    decide(logged_in_client, queue, "transfer", headers=HX)
+    decide(logged_in_client, queue, "transfer", headers=HTMX_HEADERS)
 
     assert Transaction.objects.get(pk=queue[0]).subcategory == groceries
     assert Transaction.objects.filter(pk__in=queue[1:], is_transfer=True).count() == 2
@@ -186,7 +195,9 @@ def test_a_group_decided_elsewhere_meanwhile_is_not_said_to_be_saved(
     for pk in queue:
         Transaction.objects.get(pk=pk).set_outcome(None, source=Source.MANUAL)
 
-    response = decide(logged_in_client, queue, sub("Food", "Groceries").pk, headers=HX)
+    response = decide(
+        logged_in_client, queue, make_subcategory("Food", "Groceries").pk, headers=HTMX_HEADERS
+    )
 
     assert announced(response) == "Bolt.eu was already decided. 1 left to review."
     assert Transaction.objects.filter(pk__in=queue, is_transfer=True).count() == 3
@@ -194,15 +205,15 @@ def test_a_group_decided_elsewhere_meanwhile_is_not_said_to_be_saved(
 
 
 def test_show_resolved_says_what_it_changed(logged_in_client: Client, queue: list[int]) -> None:
-    shown = logged_in_client.get("/review/", {"at": queue[0], "resolved": 1}, headers=HX)
-    hidden = logged_in_client.get("/review/", {"at": queue[0]}, headers=HX)
+    shown = logged_in_client.get("/review/", {"at": queue[0], "resolved": 1}, headers=HTMX_HEADERS)
+    hidden = logged_in_client.get("/review/", {"at": queue[0]}, headers=HTMX_HEADERS)
 
     assert announced(shown) == "Resolved groups shown."
     assert announced(hidden) == "Resolved groups hidden."
 
 
 def test_an_unknown_outcome_changes_nothing(logged_in_client: Client, queue: list[int]) -> None:
-    response = decide(logged_in_client, queue, "nonsense", headers=HX)
+    response = decide(logged_in_client, queue, "nonsense", headers=HTMX_HEADERS)
 
     assert response.status_code == 400
     assert Transaction.objects.in_review_queue().count() == 4
@@ -220,9 +231,9 @@ def test_without_htmx_a_decision_goes_back_to_the_group(
 
 
 def test_undo_puts_the_whole_group_back(logged_in_client: Client, queue: list[int]) -> None:
-    decide(logged_in_client, queue, "transfer", headers=HX)
+    decide(logged_in_client, queue, "transfer", headers=HTMX_HEADERS)
 
-    response = logged_in_client.post("/review/undo/", {"transaction": queue}, headers=HX)
+    response = logged_in_client.post("/review/undo/", {"transaction": queue}, headers=HTMX_HEADERS)
 
     assert response.status_code == 200
     assert Transaction.objects.in_review_queue().count() == 4
@@ -233,7 +244,7 @@ def test_undo_puts_the_whole_group_back(logged_in_client: Client, queue: list[in
 
 
 def test_undo_is_refused_without_a_decision(logged_in_client: Client, queue: list[int]) -> None:
-    response = logged_in_client.post("/review/undo/", {"transaction": queue}, headers=HX)
+    response = logged_in_client.post("/review/undo/", {"transaction": queue}, headers=HTMX_HEADERS)
 
     assert response.status_code == 400
 
@@ -242,7 +253,7 @@ def test_show_resolved_keeps_the_groups_decided_just_now(
     logged_in_client: Client, queue: list[int]
 ) -> None:
     page(logged_in_client)  # arriving starts a review
-    decide(logged_in_client, queue, "transfer", headers=HX)
+    decide(logged_in_client, queue, "transfer", headers=HTMX_HEADERS)
 
     hidden = page(logged_in_client, at=queue[-1])
     shown = page(logged_in_client, at=queue[-1], resolved=1)
@@ -282,7 +293,12 @@ def test_deciding_the_last_group_clears_the_queue_and_names_the_month_completed(
 ) -> None:
     page(logged_in_client)
 
-    response = decide(logged_in_client, [covered.pk], sub("Food", "Groceries").pk, headers=HX)
+    response = decide(
+        logged_in_client,
+        [covered.pk],
+        make_subcategory("Food", "Groceries").pk,
+        headers=HTMX_HEADERS,
+    )
 
     content = html.unescape(response.content.decode())
     assert "Queue clear · See September on the Dashboard" in content
@@ -315,7 +331,7 @@ def test_an_empty_queue_on_arrival_is_clear_without_decided_just_now(
 def test_see_them_in_transactions_lists_the_transactions_decided(
     logged_in_client: Client, queue: list[int]
 ) -> None:
-    decide(logged_in_client, queue, "transfer", headers=HX)
+    decide(logged_in_client, queue, "transfer", headers=HTMX_HEADERS)
 
     content = html.unescape(
         logged_in_client.get(

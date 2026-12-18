@@ -18,7 +18,7 @@ def test_most_used_outcomes_are_the_households_five_most_used_subcategories(
 ) -> None:
     # Groceries 4, Salary 3, Shopping › Other 2, then Restaurants & Interest 1 each, in the Categories' order;
     # Transfers and Transactions awaiting review don't count.
-    assert [str(s) for s in most_used_outcomes()] == [
+    assert [str(outcome) for outcome in most_used_outcomes()] == [
         "Food → Groceries",
         "Income → Salary",
         "Shopping → Other",

@@ -502,15 +502,15 @@ def test_an_account_with_several_statements_counts_them_in_its_reason(
     admin_client: Client, admin: Member
 ) -> None:
     account = make_account("Ana's savings", "other", admin, [OTHER_IBAN])
-    for n in range(2):
+    for statement_index in range(2):
         account.statements.create(
             format="csv",
-            period_start=date(2026, 9 + n, 1),
-            period_end=date(2026, 9 + n, 28),
+            period_start=date(2026, 9 + statement_index, 1),
+            period_end=date(2026, 9 + statement_index, 28),
             opening_balance=0,
             closing_balance=0,
             imported_by=admin,
-            sha256=f"{n}" * 64,
+            sha256=f"{statement_index}" * 64,
         )
 
     page = admin_client.get(f"/accounts/{account.pk}/edit/").content.decode()

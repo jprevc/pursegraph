@@ -7,7 +7,7 @@
   <form class="tx-search" role="search" method="get" action="{% url 'transactions' %}" hx-get="{% url 'transactions' %}" hx-trigger="input delay:300ms, search, submit" hx-sync="this:replace" {% include "ledger/_facet_swap.html" %}>
     <span id="search-carry">{% for name, value in choice.params %}{% if name != "q" %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endif %}{% endfor %}</span>
     {% icon "search" %}
-    <input type="search" id="tx-q" name="q" value="{{ choice.q }}" placeholder="{% translate 'Search descriptions' %}" aria-label="{% translate 'Search descriptions' %}" autocomplete="off" enterkeyhint="search">
+    <input type="search" id="tx-q" name="q" value="{{ choice.search_text }}" placeholder="{% translate 'Search descriptions' %}" aria-label="{% translate 'Search descriptions' %}" autocomplete="off" enterkeyhint="search">
   </form>
   <button type="button" class="filter-open" popovertarget="rail">{% icon "filter" %}{% translate "Filter" %}<span id="filter-count">{% if names %}<span class="sr">, </span><span class="badge">{{ names|length }}</span><span class="sr"> {% translate "set" %}</span>{% endif %}</span></button>
 </div>

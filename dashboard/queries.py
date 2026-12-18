@@ -53,7 +53,9 @@ class Filters:
         if of_account is None:
             of_account, _labels = buckets()
         member = params.get("member")
-        chosen = {int(a) for a in params.getlist("account") if a.isdigit()}
+        chosen = {
+            int(account_id) for account_id in params.getlist("account") if account_id.isdigit()
+        }
         return cls(
             member if member in of_account.values() else None,
             frozenset(chosen & of_account.keys()),
@@ -63,16 +65,16 @@ class Filters:
     def params(self) -> list[tuple[str, str]]:
         """The query parameters that name these filters."""
         member = [("member", self.member)] if self.member else []
-        return member + [("account", str(a)) for a in sorted(self.accounts)]
+        return member + [("account", str(account_id)) for account_id in sorted(self.accounts)]
 
     def scope(self) -> Q:
         """The Transactions in the filtered Accounts."""
-        q = Q()
+        condition = Q()
         if self.member:
-            q &= Q(account__in=_bucket(self.member))
+            condition &= Q(account__in=_bucket(self.member))
         if self.accounts:
-            q &= Q(account__in=self.accounts)
-        return q
+            condition &= Q(account__in=self.accounts)
+        return condition
 
     def included(self) -> QuerySet[Account]:
         """The filtered Accounts."""
@@ -163,21 +165,21 @@ _GROUPINGS = {
 }
 
 
-def _counted_by(transactions: QuerySet[Transaction], *by: str) -> dict[tuple, Decimal]:
+def _counted_by(transactions: QuerySet[Transaction], *group_by: str) -> dict[tuple, Decimal]:
     """The money `transactions` count, summed per combination of `by` (names in `_GROUPINGS`, None for an
     unresolved Transaction's Subcategory or Category): each unsplit Transaction's amount, and each Split's Parts' in
     their own Subcategories."""
     whole = transactions.filter(is_split=False)
     parts = Part.objects.filter(transaction__in=transactions.filter(is_split=True).values("pk"))
     sums: dict[tuple, Decimal] = {}
-    for rows, field_of in (
-        (whole, lambda g: g.transaction),
-        (parts, lambda g: g.part),
+    for records, field_of in (
+        (whole, lambda grouping: grouping.transaction),
+        (parts, lambda grouping: grouping.part),
     ):
         grouped = (
-            rows.values(**{f"by_{name}": field_of(_GROUPINGS[name]) for name in by})
+            records.values(**{f"by_{name}": field_of(_GROUPINGS[name]) for name in group_by})
             .annotate(total=Sum("amount"))
-            .values_list(*(f"by_{name}" for name in by), "total")
+            .values_list(*(f"by_{name}" for name in group_by), "total")
             .order_by()
         )
         for *key, total in grouped:
@@ -242,7 +244,11 @@ def _months_shown(period: Period, with_data: Iterable[str]) -> list[Period]:
     """The months of a Period a chart over time shows: those up to the current one, quiet ones too, and any later
     one holding Transactions (`with_data` are their keys)."""
     with_data = set(with_data)
-    return [m for m in period.months if m.start <= periods.today() or _month_key(m) in with_data]
+    return [
+        month
+        for month in period.months
+        if month.start <= periods.today() or _month_key(month) in with_data
+    ]
 
 
 def _month_key(month: Period) -> str:
@@ -251,7 +257,7 @@ def _month_key(month: Period) -> str:
 
 def _month_in(period: Period, key: str) -> Period | None:
     """The month of `period` that `key` names, if any."""
-    return next((m for m in period.months if _month_key(m) == key), None)
+    return next((month for month in period.months if _month_key(month) == key), None)
 
 
 def _month_label(month: Period) -> str:
@@ -261,8 +267,10 @@ def _month_label(month: Period) -> str:
 
 def _month_columns(months: list[Period]) -> list[str]:
     """Months as a table's column heads: without their year, unless a month of the year comes round again."""
-    columns = [month_short(m.start, year=False) for m in months]
-    return columns if len(set(columns)) == len(columns) else [_month_label(m) for m in months]
+    columns = [month_short(month.start, year=False) for month in months]
+    return (
+        columns if len(set(columns)) == len(columns) else [_month_label(month) for month in months]
+    )
 
 
 def _income_key() -> str | None:
@@ -278,41 +286,43 @@ def spending_by_category(period: Period, filters: Filters) -> ViewData:
         subcategory: -total
         for (subcategory,), total in _counted_by(_spending(period, filters), "subcategory").items()
     }
-    rows = []
+    category_rows = []
     for category in Category.objects.filter(kind=Category.Kind.SPENDING).prefetch_related(
         "subcategories"
     ):
         children = [
-            Row(s.name, by_subcategory[s.pk], None)
-            for s in category.subcategories.all()
-            if s.pk in by_subcategory
+            Row(subcategory.name, by_subcategory[subcategory.pk], None)
+            for subcategory in category.subcategories.all()
+            if subcategory.pk in by_subcategory
         ]
         if children:
-            rows.append(
+            category_rows.append(
                 Row(
                     category.name,
-                    sum((c.amount for c in children), Decimal(0)),
+                    sum((child.amount for child in children), Decimal(0)),
                     str(category.pk),
                     children,
                 )
             )
-    rows.sort(key=lambda r: r.amount, reverse=True)
+    category_rows.sort(key=lambda row: row.amount, reverse=True)
     if None in by_subcategory:
-        rows.append(Row(_("Awaiting review"), by_subcategory[None], AWAITING_REVIEW))
+        category_rows.append(Row(_("Awaiting review"), by_subcategory[None], AWAITING_REVIEW))
     # A donut can't draw what nets to a Refund.
     segments = [
-        {"name": r.label, "value": float(r.amount), "key": r.key} for r in rows if r.amount > 0
+        {"name": row.label, "value": float(row.amount), "key": row.key}
+        for row in category_rows
+        if row.amount > 0
     ]
     chart = {
         "segments": segments,
         # The share bars are scaled to the largest amount.
-        "largest": float(max((r.amount for r in rows), default=Decimal(0))),
-        "category_count": sum(1 for r in rows if r.key != AWAITING_REVIEW),
+        "largest": float(max((row.amount for row in category_rows), default=Decimal(0))),
+        "category_count": sum(1 for row in category_rows if row.key != AWAITING_REVIEW),
     }
-    total = sum((r.amount for r in rows), Decimal(0))
+    total = sum((row.amount for row in category_rows), Decimal(0))
     # Shares are of the whole total, Refunds netted in, as the list's are.
     chart["total"] = float(total)
-    return ViewData(rows, total, chart)
+    return ViewData(category_rows, total, chart)
 
 
 def spending_transactions(period: Period, filters: Filters, key: str) -> QuerySet[Transaction]:
@@ -329,8 +339,11 @@ def cashflow(period: Period, filters: Filters) -> ViewData:
     """Money in against money out per month, and under a Member filter what Transfers moved to or from other
     Members. A month's key drills into all of it; with ":in", ":out" or ":others", one side."""
     by_month = {
-        f"{m['month']:%Y-%m}": (m["money_in"] or Decimal(0), m["money_out"] or Decimal(0))
-        for m in _transactions(period, filters)
+        f"{month_total['month']:%Y-%m}": (
+            month_total["money_in"] or Decimal(0),
+            month_total["money_out"] or Decimal(0),
+        )
+        for month_total in _transactions(period, filters)
         .annotate(month=TruncMonth("date"))
         .values("month")
         .annotate(
@@ -338,45 +351,45 @@ def cashflow(period: Period, filters: Filters) -> ViewData:
         )
     }
     others = {
-        f"{m['month']:%Y-%m}": m["total"]
-        for m in _to_other_members(period, filters)
+        f"{month_total['month']:%Y-%m}": month_total["total"]
+        for month_total in _to_other_members(period, filters)
         .annotate(month=TruncMonth("date"))
         .values("month")
         .annotate(total=Sum("amount"))
     }
     shown = by_month.keys() | others.keys()
     nothing = (Decimal(0), Decimal(0))
-    rows = [
+    flows = [
         Flow(
-            _month_label(m),
-            _month_key(m),
-            *by_month.get(_month_key(m), nothing),
-            others.get(_month_key(m), Decimal(0)) if filters.member else None,
+            _month_label(month),
+            _month_key(month),
+            *by_month.get(_month_key(month), nothing),
+            others.get(_month_key(month), Decimal(0)) if filters.member else None,
         )
-        for m in _months_shown(period, shown)
+        for month in _months_shown(period, shown)
         if shown  # none at all when the whole Period is quiet
     ]
     total = Flow(
         _("Total"),
         None,
-        sum((r.money_in for r in rows), Decimal(0)),
-        sum((r.money_out for r in rows), Decimal(0)),
-        sum((r.others or Decimal(0) for r in rows), Decimal(0)) if filters.member else None,
+        sum((flow.money_in for flow in flows), Decimal(0)),
+        sum((flow.money_out for flow in flows), Decimal(0)),
+        sum((flow.others or Decimal(0) for flow in flows), Decimal(0)) if filters.member else None,
     )
     labels = {"in": _("Money in"), "out": _("Money out"), "net": _("Net")}
     chart: dict[str, Any] = {
         "in_key": _income_key(),
-        "months": [r.label for r in rows],
-        "keys": [r.key for r in rows],
-        "in": [float(r.money_in) for r in rows],
-        "out": [float(r.money_out) for r in rows],
-        "net": [float(r.net) for r in rows],
+        "months": [flow.label for flow in flows],
+        "keys": [flow.key for flow in flows],
+        "in": [float(flow.money_in) for flow in flows],
+        "out": [float(flow.money_out) for flow in flows],
+        "net": [float(flow.net) for flow in flows],
         "labels": labels,
     }
     if filters.member:
-        chart["others"] = [float(r.others or 0) for r in rows]
+        chart["others"] = [float(flow.others or 0) for flow in flows]
         labels["others"] = _("To/from other Members")
-    return ViewData(rows, total, chart)
+    return ViewData(flows, total, chart)
 
 
 def cashflow_transactions(period: Period, filters: Filters, key: str) -> QuerySet[Transaction]:
@@ -408,34 +421,36 @@ def category_trends(period: Period, filters: Filters) -> ViewData:
     ).items():
         line = str(category) if category else AWAITING_REVIEW
         by_line.setdefault(line, {})[f"{month:%Y-%m}"] = -total
-    months = _months_shown(period, {m for line in by_line.values() for m in line})
+    months = _months_shown(period, {month for line in by_line.values() for month in line})
 
     def trend(label: str, key: str) -> Trend:
-        return Trend(label, key, [by_line[key].get(_month_key(m), Decimal(0)) for m in months])
+        return Trend(
+            label, key, [by_line[key].get(_month_key(month), Decimal(0)) for month in months]
+        )
 
-    rows = [
-        trend(c.name, str(c.pk))
-        for c in Category.objects.filter(kind=Category.Kind.SPENDING)
-        if str(c.pk) in by_line
+    trends = [
+        trend(category.name, str(category.pk))
+        for category in Category.objects.filter(kind=Category.Kind.SPENDING)
+        if str(category.pk) in by_line
     ]
-    rows.sort(key=lambda r: r.total, reverse=True)
+    trends.sort(key=lambda trend_line: trend_line.total, reverse=True)
     if AWAITING_REVIEW in by_line:
-        rows.append(trend(_("Awaiting review"), AWAITING_REVIEW))
+        trends.append(trend(_("Awaiting review"), AWAITING_REVIEW))
     chart = {
-        "months": [_month_label(m) for m in months],
-        "keys": [_month_key(m) for m in months],
+        "months": [_month_label(month) for month in months],
+        "keys": [_month_key(month) for month in months],
         "columns": _month_columns(months),
         "lines": [
             {
-                "name": r.label,
-                "key": r.key,
-                "data": [float(a) for a in r.amounts],
-                "keys": [f"{r.key}:{_month_key(m)}" for m in months],
+                "name": trend_line.label,
+                "key": trend_line.key,
+                "data": [float(amount) for amount in trend_line.amounts],
+                "keys": [f"{trend_line.key}:{_month_key(month)}" for month in months],
             }
-            for r in rows
+            for trend_line in trends
         ],
     }
-    return ViewData(rows, None, chart)
+    return ViewData(trends, None, chart)
 
 
 def trends_transactions(period: Period, filters: Filters, key: str) -> QuerySet[Transaction]:
@@ -480,11 +495,14 @@ def filter_choices() -> tuple[list[tuple[str, str]], list[Account]]:
     Accounts that receive Statements."""
     of_account, labels = buckets()
     keys = set(of_account.values())
-    members = sorted((k for k in keys if k != JOINT), key=lambda k: labels[k].casefold())
+    members = sorted(
+        (bucket_key for bucket_key in keys if bucket_key != JOINT),
+        key=lambda bucket_key: labels[bucket_key].casefold(),
+    )
     if JOINT in keys:
         members.append(JOINT)
-    accounts = [a for a in Account.objects.all() if a.receives_statements]
-    return [(k, labels[k]) for k in members], accounts
+    accounts = [account for account in Account.objects.all() if account.receives_statements]
+    return [(bucket_key, labels[bucket_key]) for bucket_key in members], accounts
 
 
 def per_member(period: Period, filters: Filters) -> ViewData:
@@ -501,40 +519,49 @@ def per_member(period: Period, filters: Filters) -> ViewData:
         bucket = by_bucket.setdefault(of_account[account], {})
         bucket[segment] = bucket.get(segment, Decimal(0)) - total
     segments = [
-        (str(c.pk), c.name) for c in Category.objects.filter(kind=Category.Kind.SPENDING)
+        (str(category.pk), category.name)
+        for category in Category.objects.filter(kind=Category.Kind.SPENDING)
     ] + [(AWAITING_REVIEW, _("Awaiting review"))]
-    members = sorted((k for k in by_bucket if k != JOINT), key=lambda k: labels[k].casefold())
+    members = sorted(
+        (bucket_key for bucket_key in by_bucket if bucket_key != JOINT),
+        key=lambda bucket_key: labels[bucket_key].casefold(),
+    )
     if JOINT in by_bucket:
         members.append(JOINT)
-    rows = []
+    member_rows = []
     for member in members:
         children = [
             Row(label, by_bucket[member][key], f"{member}:{key}")
             for key, label in segments
             if key in by_bucket[member]
         ]
-        rows.append(
-            Row(labels[member], sum((c.amount for c in children), Decimal(0)), member, children)
+        member_rows.append(
+            Row(
+                labels[member],
+                sum((child.amount for child in children), Decimal(0)),
+                member,
+                children,
+            )
         )
     chart = {
-        "members": [r.label for r in rows],
+        "members": [row.label for row in member_rows],
         "segments": [
             {
                 "name": label,
                 "key": key,
                 "data": [
                     {
-                        "value": float(by_bucket[m].get(key, Decimal(0))),
-                        "key": f"{m}:{key}",
+                        "value": float(by_bucket[member].get(key, Decimal(0))),
+                        "key": f"{member}:{key}",
                     }
-                    for m in members
+                    for member in members
                 ],
             }
             for key, label in segments
-            if any(key in by_bucket[m] for m in members)
+            if any(key in by_bucket[member] for member in members)
         ],
     }
-    return ViewData(rows, sum((r.amount for r in rows), Decimal(0)), chart)
+    return ViewData(member_rows, sum((row.amount for row in member_rows), Decimal(0)), chart)
 
 
 def per_member_transactions(period: Period, filters: Filters, key: str) -> QuerySet[Transaction]:
@@ -575,25 +602,30 @@ def money_flow(period: Period, filters: Filters) -> ViewData:
         for (subcategory,), total in _counted_by(_income(period, filters), "subcategory").items()
     }
     income = [
-        s
-        for s in Subcategory.objects.filter(category__kind=Category.Kind.INCOME).order_by(
+        subcategory
+        for subcategory in Subcategory.objects.filter(category__kind=Category.Kind.INCOME).order_by(
             "category__position", "category", "is_catch_all", "position", "id"
         )
-        if s.pk in received
+        if subcategory.pk in received
     ]
-    sources = [Row(s.name, received[s.pk], f"{INCOME}:{s.pk}") for s in income]
+    sources = [
+        Row(subcategory.name, received[subcategory.pk], f"{INCOME}:{subcategory.pk}")
+        for subcategory in income
+    ]
     # The Category whose hue each node wears.
-    hues: dict[str | None, str] = {f"{INCOME}:{s.pk}": str(s.category_id) for s in income}
+    hues: dict[str | None, str] = {
+        f"{INCOME}:{subcategory.pk}": str(subcategory.category_id) for subcategory in income
+    }
     if None in received:
         sources.append(
             Row(_("Income awaiting review"), received[None], f"{INCOME}:{AWAITING_REVIEW}")
         )
         hues[f"{INCOME}:{AWAITING_REVIEW}"] = AWAITING_REVIEW
     spending = spending_by_category(period, filters)
-    sinks = [Row(r.label, r.amount, r.key) for r in spending.rows]
-    hues |= {r.key: r.key for r in sinks if r.key}
-    money_in = sum((r.amount for r in sources), Decimal(0))
-    rows = [
+    sinks = [Row(row.label, row.amount, row.key) for row in spending.rows]
+    hues |= {row.key: row.key for row in sinks if row.key}
+    money_in = sum((row.amount for row in sources), Decimal(0))
+    flow_rows = [
         Row(_("Money in"), money_in, INCOME, sources),
         Row(_("Money out"), spending.total, "out", sinks),
     ]
@@ -603,27 +635,27 @@ def money_flow(period: Period, filters: Filters) -> ViewData:
         others = _to_other_members(period, filters).aggregate(total=Sum("amount"))[
             "total"
         ] or Decimal(0)
-        rows.append(Row(_("To/from other Members"), others, OTHERS))
+        flow_rows.append(Row(_("To/from other Members"), others, OTHERS))
     left_over = money_in + others - spending.total
     balance = Row(_balance_label(left_over), abs(left_over), None)
 
-    nodes = [{"name": r.key, "label": r.label, "key": r.key} for r in sources]
+    nodes = [{"name": row.key, "label": row.label, "key": row.key} for row in sources]
     nodes.append({"name": HOUSEHOLD, "label": _("Household"), "key": HOUSEHOLD})
-    nodes += [{"name": r.key, "label": r.label, "key": r.key} for r in sinks]
+    nodes += [{"name": row.key, "label": row.label, "key": row.key} for row in sinks]
     nodes.append({"name": OTHERS, "label": _("To/from other Members"), "key": OTHERS})
     # Only positive flows can be drawn, so the drawn balance can differ from the table's when a Category nets
     # to a Refund or an income Subcategory to a reversal.
     flows: list[tuple[str | None, str | None, Decimal]] = [
-        (r.key, HOUSEHOLD, r.amount) for r in sources if r.amount > 0
+        (row.key, HOUSEHOLD, row.amount) for row in sources if row.amount > 0
     ]
-    flows += [(HOUSEHOLD, r.key, r.amount) for r in sinks if r.amount > 0]
+    flows += [(HOUSEHOLD, row.key, row.amount) for row in sinks if row.amount > 0]
     if others > 0:
         flows.append((OTHERS, HOUSEHOLD, others))
     elif others < 0:
         flows.append((HOUSEHOLD, OTHERS, -others))
-    drawn = sum((a for s, _t, a in flows if s != HOUSEHOLD), Decimal(0)) - sum(
-        (a for s, _t, a in flows if s == HOUSEHOLD), Decimal(0)
-    )
+    drawn = sum(
+        (amount for source, _target, amount in flows if source != HOUSEHOLD), Decimal(0)
+    ) - sum((amount for source, _target, amount in flows if source == HOUSEHOLD), Decimal(0))
     if drawn:
         name = LEFT_OVER if drawn > 0 else BEYOND
         nodes.append({"name": name, "label": _balance_label(drawn), "key": None})
@@ -634,10 +666,12 @@ def money_flow(period: Period, filters: Filters) -> ViewData:
     ]
     linked = {link["source"] for link in links} | {link["target"] for link in links}
     chart = {
-        "nodes": [{**n, "category": hues.get(n["name"])} for n in nodes if n["name"] in linked],
+        "nodes": [
+            {**node, "category": hues.get(node["name"])} for node in nodes if node["name"] in linked
+        ],
         "links": links,
     }
-    return ViewData(rows, balance, chart)
+    return ViewData(flow_rows, balance, chart)
 
 
 def money_flow_transactions(period: Period, filters: Filters, key: str) -> QuerySet[Transaction]:

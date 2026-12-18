@@ -203,7 +203,8 @@ def test_ambiguous_sides_are_listed_newest_first_with_the_rest_of_the_queue(
     page = review_queue(logged_in_client)
 
     positions = [
-        page.index(f">{d}<") for d in ("Payment from Ana Novak", "Ana Novak", "Top-up by card")
+        page.index(f">{description}<")
+        for description in ("Payment from Ana Novak", "Ana Novak", "Top-up by card")
     ]
     assert positions == sorted(positions)
 

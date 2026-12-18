@@ -92,7 +92,7 @@ def _finish_row(row: list[str], rows: list[ParsedRow], balance: Decimal) -> Deci
     :returns: the running balance after this row, `balance` itself for no lines
     """
     if row:
-        new_rows = _row(row.copy(), balance)
+        new_rows = _parse_row(row.copy(), balance)
         balance += sum(new_row.amount for new_row in new_rows)
         rows.extend(new_rows)
         row.clear()
@@ -134,7 +134,7 @@ def _rows(text: str, opening: Decimal) -> tuple[tuple[date, date], list[ParsedRo
     return (start, end), rows
 
 
-def _row(lines: list[str], balance_before: Decimal) -> list[ParsedRow]:
+def _parse_row(lines: list[str], balance_before: Decimal) -> list[ParsedRow]:
     """The row's Transaction, and its fee Transaction after it if it has a fee."""
     text = " / ".join(lines)
     first = FIRST_LINE.match(lines[0])

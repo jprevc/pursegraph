@@ -104,7 +104,7 @@ def _finish_row(
     """
     if row:
         assert sign is not None  # a row is only started inside a PRILIVI/ODLIVI section
-        rows.append(_row(row.copy(), sign, period_start, period_end))
+        rows.append(_parse_row(row.copy(), sign, period_start, period_end))
         row.clear()
 
 
@@ -148,7 +148,7 @@ def _has_second_line(row: list[str]) -> bool:
     return sum(1 for line in row if DATED.match(line)) == 2
 
 
-def _row(lines: list[str], sign: int, period_start: date, period_end: date) -> ParsedRow:
+def _parse_row(lines: list[str], sign: int, period_start: date, period_end: date) -> ParsedRow:
     """Returns the row made of its lines, with the amount signed by its section.
 
     A booking date outside the period is kept in the raw data, and the row is dated by the value date or the period's start instead.

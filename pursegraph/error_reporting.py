@@ -21,7 +21,9 @@ def strip_household_data(event: Any, hint: Any) -> Any:
         exception["value"] = ""
     request = event.get("request")
     if request:
-        event["request"] = {k: v for k, v in request.items() if k in REQUEST_KEYS_KEPT}
+        event["request"] = {
+            key: value for key, value in request.items() if key in REQUEST_KEYS_KEPT
+        }
     user = event.get("user")
     if user:
         event["user"] = {"id": user["id"]} if "id" in user else {}

@@ -30,15 +30,15 @@ def test_otp_rows() -> None:
 
     assert [
         (
-            r.date,
-            r.amount,
-            r.description,
-            r.counterparty_name,
-            r.counterparty_iban,
-            r.reference,
-            r.is_fee,
+            row.date,
+            row.amount,
+            row.description,
+            row.counterparty_name,
+            row.counterparty_iban,
+            row.reference,
+            row.is_fee,
         )
-        for r in rows
+        for row in rows
     ] == [
         (date(2026, 8, 3), Decimal("-17.91"), *["INTERSPAR KRANJ"] * 2, "", "", False),
         (date(2026, 8, 2), Decimal("-11.49"), "knjiga za šolo", "MARKO K.", "", "", False),
@@ -135,7 +135,7 @@ def test_otp_rows() -> None:
             False,
         ),
     ]
-    assert [r.running_balance for r in rows[:2]] == [Decimal("2482.09"), Decimal("2470.60")]
+    assert [row.running_balance for row in rows[:2]] == [Decimal("2482.09"), Decimal("2470.60")]
 
 
 def test_otp_raw_keeps_the_value_date_phone_number_and_purpose() -> None:

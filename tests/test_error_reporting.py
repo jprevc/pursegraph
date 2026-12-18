@@ -90,7 +90,7 @@ def test_a_parse_error_during_import_is_one_event_without_statement_content(
         },
     )
 
-    errors = [e for e in events if e.get("level") == "error"]
+    errors = [event for event in events if event.get("level") == "error"]
     assert len(errors) == 1
     event = errors[0]
     assert event["fingerprint"] == ["parse-error", "revolut_csv", "unsupported row"]

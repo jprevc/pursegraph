@@ -56,8 +56,8 @@ class View:
 
 
 VIEWS = {
-    v.name: v
-    for v in [
+    dashboard_view.name: dashboard_view
+    for dashboard_view in [
         View("spending", "spending", _("Spending"), "category"),
         View("cashflow", "cashflow", _("Cash flow")),
         # A month is a single point on each line, which shows no trend.
@@ -118,12 +118,14 @@ def carried_params(params) -> list[tuple[str, str]]:
     )
 
 
-def _announcement(v: View, period: Period, filters: queries.Filters, members, accounts) -> str:
+def _announcement(
+    dashboard_view: View, period: Period, filters: queries.Filters, members, accounts
+) -> str:
     """What a view swapped in announces: the view, its period and whose Accounts it shows, without figures
     ("Spending, September 2026, Ana's Accounts")."""
-    parts = [str(v.label), period.label]
+    parts = [str(dashboard_view.label), period.label]
     # Per Member compares every Member, so it ignores the Member filter.
-    if filters.member and v.name != "per_member":
+    if filters.member and dashboard_view.name != "per_member":
         label = dict(members)[filters.member]
         parts.append(
             str(_("Joint Accounts"))
@@ -131,7 +133,7 @@ def _announcement(v: View, period: Period, filters: queries.Filters, members, ac
             else _("%(member)s's Accounts") % {"member": label}
         )
     if len(filters.accounts) == 1:
-        parts += [a.name for a in accounts if a.pk in filters.accounts]
+        parts += [account.name for account in accounts if account.pk in filters.accounts]
     elif filters.accounts:
         count = len(filters.accounts)
         parts.append(ngettext("%(count)d Account", "%(count)d Accounts", count) % {"count": count})
@@ -161,16 +163,16 @@ def get_started(request):
 
 def show(request, view: str):
     """A dashboard view, or where to start on an empty installation."""
-    v = _view(view)
+    dashboard_view = _view(view)
     if in_setup_mode():
         return get_started(request)
-    period = v.period_in(request.GET)
+    period = dashboard_view.period_in(request.GET)
     filters = queries.Filters.from_query(request.GET)
     filter_query = _filter_query(filters)
     # A period chosen carries to the other views too; otherwise each opens on its own default.
     period_chosen = _period_chosen(request.GET)
-    data = queries.view_data(v.name, period, filters)
-    heeded = queries.heeded(v.name, filters)
+    data = queries.view_data(dashboard_view.name, period, filters)
+    heeded = queries.heeded(dashboard_view.name, filters)
     tracking = completeness.Tracking(heeded.included())
     period_completeness = tracking.completeness(period)
     household_start = completeness.household_start()
@@ -180,13 +182,13 @@ def show(request, view: str):
         if household_start and period_completeness.state == completeness.NOT_TRACKED
         else None
     )
-    view_template = f"dashboard/_{v.name}.html"
+    view_template = f"dashboard/_{dashboard_view.name}.html"
     members, accounts = queries.filter_choices()
     # A mark's drill-down address is `drill` plus its key.
     chart = {
         **data.chart,
-        "drill": f"{reverse(v.name + '_transactions')}?period={period.token}{filter_query}"
-        f"&{v.mark_param}=",
+        "drill": f"{reverse(dashboard_view.name + '_transactions')}?period={period.token}{filter_query}"
+        f"&{dashboard_view.mark_param}=",
         # What the charts say besides the data: in tooltips, and on the bands behind incomplete months.
         "words": {
             "total": _("Total"),
@@ -201,13 +203,13 @@ def show(request, view: str):
     if "keys" in chart:
         completeness.mark_months(chart, period_completeness)
     context = {
-        "view": v.name,
-        "view_label": v.label,
+        "view": dashboard_view.name,
+        "view_label": dashboard_view.label,
         # Most specific first, as every page title.
-        "page_title": f"{v.label} · {period.label}",
-        "view_url": reverse(v.name),
+        "page_title": f"{dashboard_view.label} · {period.label}",
+        "view_url": reverse(dashboard_view.name),
         "period": period,
-        "period_units": period.units(v.units),
+        "period_units": period.units(dashboard_view.units),
         # The stepper stops at the period holding the Household's first Coverage day.
         "first_period": bool(household_start and period.start <= household_start),
         "period_chosen": period_chosen,
@@ -216,9 +218,11 @@ def show(request, view: str):
         "members": members,
         "accounts": accounts,
         # As the query names it, not as this view shows it: a month passed through Category trends stays a month.
-        **carried_queries(_carried(v.named_period(request.GET), period_chosen, filters)),
+        **carried_queries(
+            _carried(dashboard_view.named_period(request.GET), period_chosen, filters)
+        ),
         "data": data,
-        "tiles": queries.tiles(v.name, period, filters),
+        "tiles": queries.tiles(dashboard_view.name, period, filters),
         "not_comparable": completeness.not_comparable(period, tracking),
         "completeness": period_completeness,
         "not_tracked": not_tracked,
@@ -240,28 +244,28 @@ def show(request, view: str):
         # Swapped in by a tab, the period or a filter, which keep their focus: the new state is announced.
         response = announce(
             render(request, view_template, context),
-            _announcement(v, period, filters, members, accounts),
+            _announcement(dashboard_view, period, filters, members, accounts),
         )
     patch_vary_headers(response, ["HX-Request", "HX-History-Restore-Request"])
     return response
 
 
-def _drill_query(v: View, query: QueryDict) -> tuple[Period, queries.Filters, str]:
+def _drill_query(dashboard_view: View, query: QueryDict) -> tuple[Period, queries.Filters, str]:
     """What a drill-down's `query` names: its period, its filters and its mark."""
     return (
-        v.period_in(query),
+        dashboard_view.period_in(query),
         queries.Filters.from_query(query),
-        query.get(v.mark_param, ""),
+        query.get(dashboard_view.mark_param, ""),
     )
 
 
 def drill_rows(view: str, query: QueryDict) -> QuerySet[Transaction]:
     """The drill-down's Transactions for its `query`, each with what it counts there."""
-    v = _view(view)
-    rows = queries.drill_down(v.name, *_drill_query(v, query)).select_related(
-        "account", "subcategory__category"
-    )
-    return rows.order_by(*_ordering(query))
+    dashboard_view = _view(view)
+    drill_transactions = queries.drill_down(
+        dashboard_view.name, *_drill_query(dashboard_view, query)
+    ).select_related("account", "subcategory__category")
+    return drill_transactions.order_by(*_ordering(query))
 
 
 # The drill-down lists its Transactions oldest first unless `sort` names another order.
@@ -282,20 +286,24 @@ def _ordering(query: QueryDict) -> tuple:
 def transactions(request, view: str):
     """The drill-down: the Transactions behind one chart mark, as rows with inline outcome editing, in a card titled
     by the mark and the period."""
-    v = _view(view)
-    period, filters, key = _drill_query(v, request.GET)
-    rows = drill_rows(view, request.GET)
-    label = queries.mark_label(v.name, period, filters, key) or _("Transactions")
-    judged = completeness.Tracking(queries.heeded(v.name, filters).included()).completeness(period)
+    dashboard_view = _view(view)
+    period, filters, key = _drill_query(dashboard_view, request.GET)
+    drill_transactions = drill_rows(view, request.GET)
+    label = queries.mark_label(dashboard_view.name, period, filters, key) or _("Transactions")
+    judged = completeness.Tracking(
+        queries.heeded(dashboard_view.name, filters).included()
+    ).completeness(period)
     # A month's mark takes its month's qualifier, as its table row does; any other mark the period's.
     month = re.search(r"\d{4}-\d{2}", key)
     marked = judged.month(month[0]) if month else None
     qualifier = completeness.qualifier((marked or judged).state)
     sort = _sort(request.GET)
     # A header's link: this drill-down's query, with the sort it gives.
-    base = [(k, x) for k, x in request.GET.lists() for x in x if k != "sort"]
+    base = [
+        (name, value) for name, values in request.GET.lists() for value in values if name != "sort"
+    ]
     columns = facets.sort_columns(sort, lambda picked: urlencode([*base, ("sort", picked)]))
-    linked = queries.transactions_params(v.name, period, filters, key)
+    linked = queries.transactions_params(dashboard_view.name, period, filters, key)
     # The same Transactions on the Transactions page, which carries the view's period and filters for the sidebar's
     # links and names the mark for its breadcrumb back.
     all_url = (
@@ -303,41 +311,47 @@ def transactions(request, view: str):
         + urlencode(
             [
                 *linked,
-                ("dashboard", urlencode(_carried(v.named_period(request.GET), True, filters))),
-                ("view", v.name),
+                (
+                    "dashboard",
+                    urlencode(_carried(dashboard_view.named_period(request.GET), True, filters)),
+                ),
+                ("view", dashboard_view.name),
                 ("mark", key),
                 *([("sort", sort)] if sort != DRILL_DEFAULT_SORT else []),
             ]
         )
-        if linked and rows
+        if linked and drill_transactions
         else ""
     )
     response = render(
         request,
         "dashboard/_drill_down.html",
         {
-            "transactions": rows,
+            "transactions": drill_transactions,
             "columns": columns,
-            "drill_url": reverse(f"{v.name}_transactions"),
+            "drill_url": reverse(f"{dashboard_view.name}_transactions"),
             # What the mark counts: a Split Transaction's counted Parts only.
-            "total": sum((t.counted for t in rows), Decimal(0)),  # type: ignore[attr-defined]
+            "total": sum((transaction.counted for transaction in drill_transactions), Decimal(0)),  # type: ignore[attr-defined]
             # Named in the footnote when some Split here counts only some of its Parts.
             "split_counted": label
-            if any(t.is_split and t.counted != t.amount for t in rows)  # type: ignore[attr-defined]
+            if any(
+                transaction.is_split and transaction.counted != transaction.amount  # type: ignore[attr-defined]
+                for transaction in drill_transactions
+            )
             else "",
             "all_url": all_url,
             **outcomes.picker(),
             "mark": key,
             # A Category's hue token, where the view's marks are Categories.
-            "hue": hue(key) if v.name == "spending" else "",
+            "hue": hue(key) if dashboard_view.name == "spending" else "",
             "title": _("%(mark)s · %(period)s") % {"mark": label, "period": period.label},
             # The same qualifier as the tables', when the period isn't Complete.
             "qualifier": qualifier,
             # Without HTMX, saving an outcome goes back to the view rather than to this fragment.
-            "next": f"{reverse(v.name)}?period={period.token}{_filter_query(filters)}",
+            "next": f"{reverse(dashboard_view.name)}?period={period.token}{_filter_query(filters)}",
         },
     )
-    count = len(rows)
+    count = len(drill_transactions)
     return announce(
         response,
         ngettext(

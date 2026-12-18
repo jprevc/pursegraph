@@ -31,8 +31,15 @@ def test_revolut_pdf_rows() -> None:
     rows = parse_pdf_text(FIXTURE).rows
 
     assert [
-        (r.date, r.amount, r.description, r.counterparty_iban, r.reference, r.running_balance)
-        for r in rows
+        (
+            row.date,
+            row.amount,
+            row.description,
+            row.counterparty_iban,
+            row.reference,
+            row.running_balance,
+        )
+        for row in rows
     ] == [
         (date(2026, 6, 1), Decimal("-4.50"), "Hiša kave", "", "", Decimal("495.50")),
         (
@@ -57,7 +64,7 @@ def test_revolut_pdf_rows() -> None:
         (date(2026, 6, 10), Decimal("25.00"), "Čevljar", "", "", Decimal("2164.98")),
         (date(2026, 6, 11), Decimal("-12.34"), "Mercator Žalec", "", "", Decimal("2152.64")),
     ]
-    assert [r.is_fee for r in rows] == [False, False, False, True, False, True, False, False]
+    assert [row.is_fee for row in rows] == [False, False, False, True, False, True, False, False]
 
 
 def test_revolut_pdf_keeps_the_merchant_line_in_raw() -> None:
@@ -86,10 +93,19 @@ def test_revolut_pdf_keeps_the_fx_rate_and_original_amount_in_the_payments_raw()
 def test_revolut_pdf_gives_the_rows_the_revolut_csv_gives_for_the_same_period() -> None:
     csv_rows = parse((FIXTURES / "revolut.csv").read_bytes(), "csv").rows
 
-    def fields(r: ParsedRow) -> tuple[date, Decimal, str, str | None, Decimal | None, bool]:
-        return (r.date, r.amount, r.description, r.counterparty_name, r.running_balance, r.is_fee)
+    def fields(row: ParsedRow) -> tuple[date, Decimal, str, str | None, Decimal | None, bool]:
+        return (
+            row.date,
+            row.amount,
+            row.description,
+            row.counterparty_name,
+            row.running_balance,
+            row.is_fee,
+        )
 
-    assert [fields(r) for r in parse_pdf_text(FIXTURE).rows] == [fields(r) for r in csv_rows]
+    assert [fields(row) for row in parse_pdf_text(FIXTURE).rows] == [
+        fields(row) for row in csv_rows
+    ]
 
 
 def replace(old: str, new: str) -> str:

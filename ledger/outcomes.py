@@ -44,19 +44,19 @@ def snapshot(*transactions: Transaction | None) -> list[dict]:
     leaves. Kept in the session (so plain ids), for `restore`."""
     return [
         {
-            "pk": t.pk,
-            "subcategory": t.subcategory_id,
-            "is_transfer": t.is_transfer,
-            "is_split": t.is_split,
+            "pk": transaction.pk,
+            "subcategory": transaction.subcategory_id,
+            "is_transfer": transaction.is_transfer,
+            "is_split": transaction.is_split,
             # (Subcategory id, amount) of each Part, the amount as text.
-            "parts": [[p.subcategory_id, str(p.amount)] for p in t.parts.all()],
-            "source": t.source,
-            "rule": t.rule_id,
-            "counterpart": t.counterpart_id,
-            "ambiguous_pairing": t.ambiguous_pairing,
+            "parts": [[part.subcategory_id, str(part.amount)] for part in transaction.parts.all()],
+            "source": transaction.source,
+            "rule": transaction.rule_id,
+            "counterpart": transaction.counterpart_id,
+            "ambiguous_pairing": transaction.ambiguous_pairing,
         }
-        for t in transactions
-        if t is not None
+        for transaction in transactions
+        if transaction is not None
     ]
 
 
@@ -67,37 +67,45 @@ class UndoRefused(Exception):
 def restore(states: list[dict]) -> None:
     """Puts back the outcomes `snapshot` kept, pairings, Parts and the Rules that set them included: all of them, or
     none. Refused once a Subcategory, Rule or other side they name is gone."""
-    pks = [s["pk"] for s in states]
+    transaction_pks = [state["pk"] for state in states]
     try:
         with db_transaction.atomic():
             for model, named in (
                 (
                     Subcategory,
-                    {s["subcategory"] for s in states if s["subcategory"]}
-                    | {sub for s in states for sub, _amount in s.get("parts", [])},
+                    {state["subcategory"] for state in states if state["subcategory"]}
+                    | {
+                        subcategory_id
+                        for state in states
+                        for subcategory_id, _amount in state.get("parts", [])
+                    },
                 ),
-                (Rule, {s["rule"] for s in states if s["rule"]}),
-                (Transaction, {s["counterpart"] for s in states if s["counterpart"]}),
+                (Rule, {state["rule"] for state in states if state["rule"]}),
+                (Transaction, {state["counterpart"] for state in states if state["counterpart"]}),
             ):
                 if model.objects.select_for_update().filter(pk__in=named).count() != len(named):
                     raise UndoRefused
             # Unlinked first, so that each pairing can be put back whichever side comes first.
-            Transaction.objects.filter(pk__in=pks).update(counterpart=None)
-            Part.objects.filter(transaction__in=pks).delete()
-            for s in states:
-                Transaction.objects.filter(pk=s["pk"]).update(
-                    subcategory_id=s["subcategory"],
-                    is_transfer=s["is_transfer"],
-                    is_split=s.get("is_split", False),
-                    source=s["source"],
-                    rule_id=s["rule"],
-                    counterpart_id=s["counterpart"],
-                    ambiguous_pairing=s["ambiguous_pairing"],
-                    decided_at=timezone.now() if s["source"] else None,
+            Transaction.objects.filter(pk__in=transaction_pks).update(counterpart=None)
+            Part.objects.filter(transaction__in=transaction_pks).delete()
+            for state in states:
+                Transaction.objects.filter(pk=state["pk"]).update(
+                    subcategory_id=state["subcategory"],
+                    is_transfer=state["is_transfer"],
+                    is_split=state.get("is_split", False),
+                    source=state["source"],
+                    rule_id=state["rule"],
+                    counterpart_id=state["counterpart"],
+                    ambiguous_pairing=state["ambiguous_pairing"],
+                    decided_at=timezone.now() if state["source"] else None,
                 )
                 Part.objects.bulk_create(
-                    Part(transaction_id=s["pk"], subcategory_id=sub, amount=Decimal(amount))
-                    for sub, amount in s.get("parts", [])
+                    Part(
+                        transaction_id=state["pk"],
+                        subcategory_id=subcategory_id,
+                        amount=Decimal(amount),
+                    )
+                    for subcategory_id, amount in state.get("parts", [])
                 )
     except IntegrityError as error:
         raise UndoRefused from error
@@ -116,7 +124,7 @@ def split(transaction: Transaction, parts: list[tuple[Subcategory, Decimal]]) ->
     _check_split(transaction, parts)
     with db_transaction.atomic():
         transaction = Transaction.objects.select_for_update().get(pk=transaction.pk)
-        if transaction.amount != sum((amount for _sub, amount in parts), Decimal(0)):
+        if transaction.amount != sum((amount for _subcategory, amount in parts), Decimal(0)):
             raise SplitRefused(_("The Transaction's amount changed meanwhile."))
         before = snapshot(transaction, transaction.counterpart)
         if transaction.counterpart_id:
@@ -149,9 +157,9 @@ def _check_split(transaction: Transaction, parts: list[tuple[Subcategory, Decima
     if len(parts) < 2:
         raise SplitRefused(_("A Split needs at least two Parts."))
     subcategories = [subcategory for subcategory, _amount in parts]
-    if len({s.pk for s in subcategories}) < len(subcategories):
+    if len({subcategory.pk for subcategory in subcategories}) < len(subcategories):
         raise SplitRefused(_("Each Part needs a Subcategory of its own."))
-    amounts = [amount for _sub, amount in parts]
+    amounts = [amount for _subcategory, amount in parts]
     if any(amount != amount.quantize(CENT) for amount in amounts):
         raise SplitRefused(_("Each Part is an amount to the cent."))
     if any(amount == 0 for amount in amounts):
@@ -162,7 +170,7 @@ def _check_split(transaction: Transaction, parts: list[tuple[Subcategory, Decima
             if transaction.amount > 0
             else _("Every Part is money out, as the Transaction is.")
         )
-    if len({s.category.kind for s in subcategories}) > 1:
+    if len({subcategory.category.kind for subcategory in subcategories}) > 1:
         raise SplitRefused(_("A Split's Parts are all spending or all income."))
     total = sum(amounts, Decimal(0))
     if total != transaction.amount:

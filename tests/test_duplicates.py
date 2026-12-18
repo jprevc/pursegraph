@@ -18,11 +18,11 @@ pytestmark = pytest.mark.django_db
 HEADER = "Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance"
 
 
-def revolut_csv(opening: str, rows: Sequence[tuple[str, ...]]) -> bytes:
+def revolut_csv(opening: str, listed: Sequence[tuple[str, ...]]) -> bytes:
     """A Revolut CSV of `rows` = (day, description, amount[, fee]), with the balances worked out from `opening`."""
     balance = Decimal(opening)
     lines = [HEADER]
-    for day, description, amount, *fees in rows:
+    for day, description, amount, *fees in listed:
         fee = Decimal(fees[0] if fees else "0")
         balance += Decimal(amount) - fee
         completed = f"{date.fromisoformat(day)} 9:00:00"
@@ -92,7 +92,12 @@ def test_overlapping_rows_that_match_are_skipped_as_duplicates(
     page = response.content.decode()
     assert "1 Transaction imported" in page_text(page)
     assert "2 Duplicates skipped" in page_text(page)
-    descriptions = [d for _d, _a, d, _x in transaction_rows(transactions_page(logged_in_client))]
+    descriptions = [
+        description
+        for _date, _account, description, _extra in transaction_rows(
+            transactions_page(logged_in_client)
+        )
+    ]
     assert descriptions.count("Bakery") == 1
     assert descriptions.count("Mercator") == 1
     assert "Petrol" in descriptions
@@ -208,8 +213,8 @@ def test_identical_rows_on_one_statement_are_both_imported_and_both_matched_late
     twice = [("2026-06-01", "Parking", "-2"), ("2026-06-01", "Parking", "-2")]
     upload(logged_in_client, ("first.csv", revolut_csv("100", twice)))
     account = Account.objects.get()
-    rows = transaction_rows(transactions_page(logged_in_client))
-    assert [description for _d, _a, description, _x in rows].count("Parking") == 2
+    listed = transaction_rows(transactions_page(logged_in_client))
+    assert [description for _date, _account, description, _extra in listed].count("Parking") == 2
 
     page = upload(
         logged_in_client,
@@ -219,8 +224,8 @@ def test_identical_rows_on_one_statement_are_both_imported_and_both_matched_late
 
     assert "1 Transaction imported" in page_text(page)
     assert "2 Duplicates skipped" in page_text(page)
-    rows = transaction_rows(transactions_page(logged_in_client))
-    assert [description for _d, _a, description, _x in rows].count("Parking") == 2
+    listed = transaction_rows(transactions_page(logged_in_client))
+    assert [description for _date, _account, description, _extra in listed].count("Parking") == 2
 
 
 def statement_row(page: str, period: str) -> str:
@@ -286,8 +291,8 @@ def test_several_files_are_imported_independently_in_period_order(
     page = upload(logged_in_client, later, broken, june).content.decode()
 
     # The later file lines up only because June was imported first; each lands on the Account's row.
-    row = board_row(page, "Ana's Revolut")
-    assert row.index("New: 1–10 Jun 2026") < row.index("New: 11 Jun 2026")
+    board = board_row(page, "Ana's Revolut")
+    assert board.index("New: 1–10 Jun 2026") < board.index("New: 11 Jun 2026")
     assert "Not imported broken.csv" in page_text(page)
     assert "2 files Needs you" not in page_text(page)
     assert page_text(page).count("Not imported") == 1
@@ -306,10 +311,12 @@ def test_the_row_shows_the_gap_a_statement_leaves(
         logged_in_client, ("later.csv", later), account=str(june_imported.pk)
     ).content.decode()
 
-    row = board_row(page, "Ana's Revolut")
-    assert "New: 15–20 Jun 2026 · 2 Transactions" in row  # a Gap, not a rejection
-    assert "Covered 1–10 Jun 2026 Gap 11–14 Jun 2026 Covered by this import 15–20 Jun 2026" in row
-    assert "Gap 11–14 Jun 2026 Gap 21 Jun" in row  # the captions, the last since the last Statement
+    board = board_row(page, "Ana's Revolut")
+    assert "New: 15–20 Jun 2026 · 2 Transactions" in board  # a Gap, not a rejection
+    assert "Covered 1–10 Jun 2026 Gap 11–14 Jun 2026 Covered by this import 15–20 Jun 2026" in board
+    assert (
+        "Gap 11–14 Jun 2026 Gap 21 Jun" in board
+    )  # the captions, the last since the last Statement
 
 
 def test_import_page_shows_each_accounts_coverage_with_its_gaps(
@@ -321,12 +328,12 @@ def test_import_page_shows_each_accounts_coverage_with_its_gaps(
 
     page = import_page(logged_in_client)
 
-    row = board_row(page, "Ana's Revolut")
-    assert "Covered 1–10 Jun 2026 Gap 11–14 Jun 2026 Covered 15–20 Jun 2026 Gap 21 Jun" in row
-    assert ", since the last Statement" in row
-    assert "Tracked from 1 Jun 2026" in row
+    board = board_row(page, "Ana's Revolut")
+    assert "Covered 1–10 Jun 2026 Gap 11–14 Jun 2026 Covered 15–20 Jun 2026 Gap 21 Jun" in board
+    assert ", since the last Statement" in board
+    assert "Tracked from 1 Jun 2026" in board
     assert 'aria-label="Gap 11–14 Jun 2026: import a Statement"' in page
-    assert row.index("15–20 Jun 2026 CSV") < row.index("1–10 Jun 2026 CSV")  # newest first
+    assert board.index("15–20 Jun 2026 CSV") < board.index("1–10 Jun 2026 CSV")  # newest first
     assert board_row(page, savings.name).endswith("No Statements yet.")
 
 
@@ -358,6 +365,6 @@ def test_a_statement_inside_the_coverage_adds_no_new_stretch(
     ).content.decode()
 
     assert "2 Duplicates skipped" in page_text(page)
-    row = board_row(page, "Ana's Revolut")
-    assert "New: 8–10 Jun 2026 · 0 Transactions" in row
-    assert "Covered by this import" not in row
+    board = board_row(page, "Ana's Revolut")
+    assert "New: 8–10 Jun 2026 · 0 Transactions" in board
+    assert "Covered by this import" not in board

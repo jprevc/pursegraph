@@ -172,11 +172,19 @@ def test_a_categorizer_is_told_what_each_transaction_is(logged_in_client: Client
 
     categorizer = FakeCategorizer().run()
 
-    corner = next(t for t in categorizer.fetched if t["description"] == "Corner Shop")
+    corner = next(
+        fetched_transaction
+        for fetched_transaction in categorizer.fetched
+        if fetched_transaction["description"] == "Corner Shop"
+    )
     assert (corner["direction"], corner["amount"]) == ("out", "50.02")
     assert "Card Payment" in corner["detail"]
     assert len(categorizer.subcategories) == Subcategory.objects.count()
-    refund = next(t for t in categorizer.fetched if t["description"] == "Čevljar")
+    refund = next(
+        fetched_transaction
+        for fetched_transaction in categorizer.fetched
+        if fetched_transaction["description"] == "Čevljar"
+    )
     assert (refund["direction"], refund["amount"]) == ("in", "25.00")
 
 
@@ -194,9 +202,9 @@ def test_examples_are_the_latest_manual_outcome_of_each_other_merchant(
     make_transaction("To Mojca", is_transfer=True, source=Source.MANUAL)
     make_transaction("Hiša kave")  # unresolved, the one asked about
     (transaction,) = FakeCategorizer().run().fetched
-    assert [(e["description"], e["subcategory"]) for e in transaction["examples"]] == [
-        ("Spar", groceries.pk)
-    ]
+    assert [
+        (example["description"], example["subcategory"]) for example in transaction["examples"]
+    ] == [("Spar", groceries.pk)]
 
 
 def test_no_suggestion_leaves_that_transaction_to_review_and_goes_on(

@@ -189,9 +189,16 @@ def _diff_rows(
     or removed.
     """
     passes: list[Callable[[Transaction, ParsedRow], bool]] = [
-        lambda t, row: not _field_changes(t, row, _compared_fields(t, row, duplicate_ids)),
-        lambda t, row: (t.amount, t.running_balance) == (row.amount, row.running_balance),
-        lambda t, row: t.description == row.description,
+        lambda stored_transaction, row: (
+            not _field_changes(
+                stored_transaction, row, _compared_fields(stored_transaction, row, duplicate_ids)
+            )
+        ),
+        lambda stored_transaction, row: (
+            (stored_transaction.amount, stored_transaction.running_balance)
+            == (row.amount, row.running_balance)
+        ),
+        lambda stored_transaction, row: stored_transaction.description == row.description,
     ]
     stored_by_day = _by_day(stored)
     rows_by_day = _by_day(rows)
@@ -201,7 +208,14 @@ def _diff_rows(
         for matches in passes:
             still_unmatched = []
             for row in unmatched_rows:
-                match = next((t for t in unmatched_stored if matches(t, row)), None)
+                match = next(
+                    (
+                        stored_transaction
+                        for stored_transaction in unmatched_stored
+                        if matches(stored_transaction, row)
+                    ),
+                    None,
+                )
                 if match is None:
                     still_unmatched.append(row)
                     continue
@@ -231,20 +245,20 @@ def refusal(result: ReparseResult) -> str:
     duplicate_ids = _duplicate_ids(statement)
     through = Transaction.statements.through.objects
     for changed in result.changed:
-        t = changed.transaction
+        stored_transaction = changed.transaction
         others = sorted(
-            through.filter(transaction=t)
+            through.filter(transaction=stored_transaction)
             .exclude(statement=statement)
             .values_list("statement_id", flat=True)
         )
-        if t.pk in duplicate_ids:
+        if stored_transaction.pk in duplicate_ids:
             return (
-                f"{describe_row(t)} is a Duplicate here; re-parse Statement {others[0]}, which first"
+                f"{describe_row(stored_transaction)} is a Duplicate here; re-parse Statement {others[0]}, which first"
                 " had it, instead"
             )
         if others and any(change.name in DUPLICATE_FIELDS for change in changed.changes):
             return (
-                f"the amount or running balance of {describe_row(t)} changed, but Statement"
+                f"the amount or running balance of {describe_row(stored_transaction)} changed, but Statement"
                 f"{'' if len(others) == 1 else 's'} {', '.join(map(str, others))}"
                 f" {'has' if len(others) == 1 else 'have'} it too"
             )
@@ -273,26 +287,36 @@ def apply_changes(result: ReparseResult) -> list[OutcomeChange]:
     dropped = [
         changed.transaction
         for changed in result.changed
-        if changed.transaction.is_split and any(c.name == "amount" for c in changed.changes)
+        if changed.transaction.is_split
+        and any(change.name == "amount" for change in changed.changes)
     ]
     reach = Q(pk__in=[])
-    for t in rerun:
-        reach |= Q(date__range=(t.date - WINDOW, t.date + WINDOW))
+    for stored_transaction in rerun:
+        reach |= Q(date__range=(stored_transaction.date - WINDOW, stored_transaction.date + WINDOW))
     affected = Transaction.objects.filter(reach).select_related(
         "subcategory__category", "counterpart"
     )
     with transaction.atomic():
-        before = {t.pk: (_outcome(t), describe_outcome(t)) for t in affected}
-        split_before = {t.pk: describe_outcome(t) for t in dropped}
+        before = {
+            stored_transaction.pk: (
+                _outcome(stored_transaction),
+                describe_outcome(stored_transaction),
+            )
+            for stored_transaction in affected
+        }
+        split_before = {
+            stored_transaction.pk: describe_outcome(stored_transaction)
+            for stored_transaction in dropped
+        }
         for changed in result.changed:
-            t = changed.transaction
+            stored_transaction = changed.transaction
             for name in (*ROW_FIELDS, "raw"):
-                setattr(t, name, getattr(changed.row, name))
-            t.save(update_fields=[*ROW_FIELDS, "raw"])
+                setattr(stored_transaction, name, getattr(changed.row, name))
+            stored_transaction.save(update_fields=[*ROW_FIELDS, "raw"])
         if dropped:
-            pks = [t.pk for t in dropped]
-            Part.objects.filter(transaction__in=pks).delete()
-            Transaction.objects.filter(pk__in=pks).update(
+            transaction_pks = [stored_transaction.pk for stored_transaction in dropped]
+            Part.objects.filter(transaction__in=transaction_pks).delete()
+            Transaction.objects.filter(pk__in=transaction_pks).update(
                 is_split=False,
                 source="",
                 decided_at=None,
@@ -301,15 +325,17 @@ def apply_changes(result: ReparseResult) -> list[OutcomeChange]:
             )
         outcome_changes = [
             OutcomeChange(
-                t, split_before[t.pk], f"{describe_outcome(t)} (Split removed: the amount changed)"
+                stored_transaction,
+                split_before[stored_transaction.pk],
+                f"{describe_outcome(stored_transaction)} (Split removed: the amount changed)",
             )
-            for t in Transaction.objects.filter(pk__in=split_before)
+            for stored_transaction in Transaction.objects.filter(pk__in=split_before)
         ]
         if rerun:
-            pks = [t.pk for t in rerun]
+            transaction_pks = [stored_transaction.pk for stored_transaction in rerun]
             # Like leaving Transfer in set_outcome(): the counterpart stays a one-sided Transfer.
-            Transaction.objects.filter(counterpart__in=pks).update(counterpart=None)
-            Transaction.objects.filter(pk__in=pks).update(
+            Transaction.objects.filter(counterpart__in=transaction_pks).update(counterpart=None)
+            Transaction.objects.filter(pk__in=transaction_pks).update(
                 subcategory=None,
                 is_transfer=False,
                 source="",
@@ -320,36 +346,48 @@ def apply_changes(result: ReparseResult) -> list[OutcomeChange]:
                 suggested_subcategory=None,
                 confidence=None,
             )
-            run_automatic_steps(Transaction.objects.filter(pk__in=pks))
+            run_automatic_steps(Transaction.objects.filter(pk__in=transaction_pks))
             outcome_changes += [
-                OutcomeChange(t, before[t.pk][1], describe_outcome(t))
-                for t in affected.filter(pk__in=before.keys()).exclude(pk__in=split_before)
-                if _outcome(t) != before[t.pk][0]
+                OutcomeChange(
+                    stored_transaction,
+                    before[stored_transaction.pk][1],
+                    describe_outcome(stored_transaction),
+                )
+                for stored_transaction in affected.filter(pk__in=before.keys()).exclude(
+                    pk__in=split_before
+                )
+                if _outcome(stored_transaction) != before[stored_transaction.pk][0]
             ]
         if rerun or dropped:
             webhooks.fire_if_waiting()
         return outcome_changes
 
 
-def _outcome(t: Transaction) -> tuple:
-    return (t.subcategory_id, t.is_transfer, t.counterpart_id, t.ambiguous_pairing, t.source)
+def _outcome(stored_transaction: Transaction) -> tuple:
+    return (
+        stored_transaction.subcategory_id,
+        stored_transaction.is_transfer,
+        stored_transaction.counterpart_id,
+        stored_transaction.ambiguous_pairing,
+        stored_transaction.source,
+    )
 
 
-def describe_outcome(t: Transaction) -> str:
+def describe_outcome(stored_transaction: Transaction) -> str:
     """The Transaction's outcome as the Member would read it, with what set it."""
-    if t.is_transfer:
-        if t.counterpart:
-            pairing = f"paired with {t.counterpart}"
+    if stored_transaction.is_transfer:
+        if stored_transaction.counterpart:
+            pairing = f"paired with {stored_transaction.counterpart}"
         else:
-            pairing = "ambiguous pairing" if t.ambiguous_pairing else "one-sided"
-        return f"Transfer, {pairing} ({Source(t.source).label})"
-    if t.subcategory:
-        subcategory = t.subcategory
-        return f"{subcategory.category} / {subcategory.name} ({Source(t.source).label})"
-    if t.is_split:
+            pairing = "ambiguous pairing" if stored_transaction.ambiguous_pairing else "one-sided"
+        return f"Transfer, {pairing} ({Source(stored_transaction.source).label})"
+    if stored_transaction.subcategory:
+        subcategory = stored_transaction.subcategory
+        return f"{subcategory.category} / {subcategory.name} ({Source(stored_transaction.source).label})"
+    if stored_transaction.is_split:
         parts = ", ".join(
-            f"{p.subcategory.category} / {p.subcategory.name} {abs(p.amount):.2f}"
-            for p in t.parts.select_related("subcategory__category")
+            f"{part.subcategory.category} / {part.subcategory.name} {abs(part.amount):.2f}"
+            for part in stored_transaction.parts.select_related("subcategory__category")
         )
-        return f"Split: {parts} ({Source(t.source).label})"
+        return f"Split: {parts} ({Source(stored_transaction.source).label})"
     return "awaiting review"

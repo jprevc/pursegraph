@@ -171,7 +171,7 @@ def prompt(transaction: dict, labels: dict[int, str]) -> str:
     """What Ollama is told about `transaction`, with the Household's earlier choices as examples."""
     lines = []
     # An example's Subcategory may be missing from `labels` if it was deleted during the fetch.
-    examples = [e for e in transaction["examples"] if e["subcategory"] in labels]
+    examples = [example for example in transaction["examples"] if example["subcategory"] in labels]
     if examples:
         lines.append("Earlier corrections by this Household (other merchants):")
         for example in examples:

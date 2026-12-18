@@ -34,8 +34,15 @@ def test_sparkasse_rows() -> None:
     rows = parse_pdf_text(FIXTURE).rows
 
     assert [
-        (r.date, r.amount, r.description, r.counterparty_name, r.counterparty_iban, r.reference)
-        for r in rows
+        (
+            row.date,
+            row.amount,
+            row.description,
+            row.counterparty_name,
+            row.counterparty_iban,
+            row.reference,
+        )
+        for row in rows
     ] == [
         (
             date(2026, 9, 15),
@@ -85,13 +92,13 @@ def test_sparkasse_rows() -> None:
         (date(2026, 9, 15), Decimal("-0.40"), *FEE[:1], *FEE, ""),
         (date(2026, 9, 30), Decimal("-0.25"), *FEE[:1], *FEE, "1600 12345"),
     ]
-    assert all(r.running_balance is None for r in rows)
+    assert all(row.running_balance is None for row in rows)
 
 
 def test_sparkasse_keeps_the_purpose_and_value_date_in_raw() -> None:
     rows = parse_pdf_text(FIXTURE).rows
 
-    assert [r.raw["purpose"] for r in rows] == [
+    assert [row.raw["purpose"] for row in rows] == [
         "",
         "",
         "Flik plačilo",
@@ -242,7 +249,7 @@ def test_sparkasse_dates_a_row_booked_before_the_period_on_its_first_day() -> No
         "31.08.2026 0,02\n31.08.2026 Pozitivne obresti",
     )
 
-    row = next(r for r in parse_pdf_text(text).rows if r.description == "Pozitivne obresti")
+    row = next(row for row in parse_pdf_text(text).rows if row.description == "Pozitivne obresti")
 
     assert row.date == date(2026, 9, 1)
     assert row.raw["booking_date"] == "2026-08-31"
