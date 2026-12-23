@@ -21,18 +21,19 @@ tree="$(GIT_INDEX_FILE="$index" git write-tree)"
 commit="$(git commit-tree "$tree" -m "Before/after screenshots for #$n (synthetic demo data)")"
 git push -q -f origin "$commit:refs/heads/shots/$n"
 
-repo="$(gh repo view --json url -q .url)"
-url="$repo/blob/$commit/shots/$n"
+# The Forgejo web URL of origin: https://host/owner/repo, without credentials or .git.
+repo="$(git remote get-url origin | sed -E 's#^(https?://)[^@/]*@#\1#; s#\.git$##')"
+url="$repo/raw/commit/$commit/shots/$n"
 shots=("$@")
 if ((${#shots[@]} == 0)); then
     for f in "$out"/after/*.png; do shots+=("$(basename "$f" .png)"); done
 fi
-echo "All shots: $repo/tree/shots/$n/shots/$n"
+echo "All shots: $repo/src/branch/shots/$n/shots/$n"
 echo
 echo "| | Before | After |"
 echo "|---|---|---|"
 for s in "${shots[@]}"; do
     before="—"
-    [[ -e "$out/before/$s.png" ]] && before="![]($url/before/$s.png?raw=1)"
-    echo "| $s | $before | ![]($url/after/$s.png?raw=1) |"
+    [[ -e "$out/before/$s.png" ]] && before="![]($url/before/$s.png)"
+    echo "| $s | $before | ![]($url/after/$s.png) |"
 done
