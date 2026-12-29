@@ -145,7 +145,8 @@ class CheckedStatement:
 
 @dataclass(frozen=True)
 class ImportSummary:
-    """What an import did: the Account, the Statement's period and how many Transactions were imported."""
+    """The result of importing one Statement: its Account, its period and how many Transactions were imported,
+    left out as Duplicates or skipped, and how the automatic steps resolved the new ones."""
 
     account: Account
     period_start: date
@@ -169,7 +170,7 @@ class ImportSummary:
 
 @dataclass(frozen=True)
 class FileResult:
-    """What became of one uploaded file: a summary if it was imported, the rejection if not."""
+    """The result of one uploaded file: its filename, with a summary if it was imported or the rejection if not."""
 
     filename: str
     summary: ImportSummary | None = None
@@ -429,7 +430,9 @@ def commit_statement(
 
 @dataclass(frozen=True)
 class AutomaticSteps:
-    """What the automatic steps did to new Transactions."""
+    """The counts of one run of the automatic steps on new Transactions: how many the Rules categorized, how many
+    categorized Transactions were converted to Transfers to pair them, and how many Transfer sides were left
+    ambiguous."""
 
     rule_count: int
     converted_count: int

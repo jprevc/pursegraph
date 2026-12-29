@@ -78,9 +78,10 @@ def _set_outcome(transactions: QuerySet[Transaction], rule: Rule) -> int:
 
 @dataclass
 class Preview:
-    """What saving a Rule does to the existing Transactions it matches, newest first, in the Rule page's groups.
-    `taken_over` names the other Rules whose Transactions it would change, and `shadowed` the earlier Rules that
-    win on some of its matches at import, each with how many."""
+    """The effect of saving a Rule on the existing Transactions it matches: whether the Rule has no condition yet
+    (`empty`), and the matches, newest first, in the Rule page's groups (`change`, `set_by_hand`, `already`,
+    `keep`). `taken_over` names the other Rules whose Transactions it would change, and `shadowed` the earlier
+    Rules that win on some of its matches at import, each with how many."""
 
     empty: bool = False
     change: list[Transaction] = field(default_factory=list)

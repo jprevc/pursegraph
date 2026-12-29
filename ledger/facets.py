@@ -106,10 +106,11 @@ def _ids(value: str) -> tuple[int, ...]:
 
 @dataclass(frozen=True)
 class Choice:
-    """What is chosen: a `period` (None for all time), the Dashboard's `filters` (a Member's bucket, Accounts), an
-    `outcome`, a `source` (what decided it), a direction (`out` or `in`), an amount range of sizes, a search `q`,
-    and the Transactions the Review queue `decided` just now ("See them in Transactions"). `sort` names the sort
-    order ("" for Newest first); it orders the Transactions without narrowing them, so it isn't a filter."""
+    """The Transactions a page shows and their order: a `period` (None for all time), the Dashboard's `filters` (a
+    Member's bucket, Accounts), an `outcome`, a `source` (what decided it), a direction (`out` or `in`), an amount
+    range of sizes, a search `q`, and the Transactions the Review queue `decided` just now ("See them in
+    Transactions"). `sort` names the sort order ("" for Newest first); it orders the Transactions without narrowing
+    them, so it isn't a filter."""
 
     period: Period | None = None
     filters: Filters = Filters()

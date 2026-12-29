@@ -33,7 +33,7 @@ WINDOW = timedelta(days=3)
 
 @dataclass
 class Pairing:
-    """What a pairing run did."""
+    """The counts of one pairing run: Transactions converted to Transfers and Transfer sides left ambiguous."""
 
     converted_count: int = 0
     """Categorized Transactions converted to Transfers to pair them."""
