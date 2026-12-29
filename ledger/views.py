@@ -1109,8 +1109,9 @@ def _categories(editing: int | None, drafts, moved: tuple[int, str] | None) -> l
 
 @dataclass(frozen=True)
 class _CategoryStep:
-    """What a step of editing the Categories leads to: the Category still `editing`, if any (else the `new` form,
-    or none), what happened in words (`said`) or why it didn't (`error`), and what takes the focus."""
+    """The result of one step of editing the Categories: the Category still `editing`, if any (else the `new` form,
+    or none), what happened in words (`said`) or why it didn't (`error`), what takes the focus, and the Category
+    `moved`, if any."""
 
     editing: int | None = None
     new: bool = False

@@ -49,7 +49,8 @@ class Example:
 
 @dataclass(frozen=True)
 class Query:
-    """What a Categorizer is asked about one Transaction, with examples."""
+    """The question a Categorizer is asked about one Transaction: its direction, amount, description and detail,
+    with examples."""
 
     direction: str
     """"in" or "out"."""
@@ -221,7 +222,7 @@ def _awaiting_suggestion() -> "QuerySet[Transaction]":
 
 @dataclass(frozen=True)
 class Received:
-    """What became of a Suggestion sent back by a Categorizer."""
+    """The handling of a Suggestion sent back by a Categorizer: whether it was stored, and whether it was accepted."""
 
     stored: bool
     """False when it was ignored: the Transaction already had an outcome or a Suggestion, or the Subcategory was

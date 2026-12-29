@@ -51,7 +51,7 @@ def gaps(ranges: list[DateRange], *, until: date | None = None) -> list[DateRang
 
 @dataclass(frozen=True)
 class Shrink:
-    """What a Statement's days become once it is deleted: Gaps, or untracked, before the Account's first Coverage
+    """The days a deleted Statement leaves uncovered: `gaps`, or `untracked` before the Account's first Coverage
     day. Days other Statements still cover, and days after today, are neither."""
 
     gaps: list[DateRange]

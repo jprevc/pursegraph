@@ -67,7 +67,7 @@ class Totals:
 
 @dataclass(frozen=True)
 class ParsedStatement:
-    """What a parser reads from one Statement file: bank, IBAN, period, balances and rows."""
+    """One Statement as a parser reads it: bank, IBAN, period, balances, rows and the printed totals."""
 
     bank: str
     iban: str | None
