@@ -2,8 +2,8 @@
 
 The IBAN rule makes a new Transaction paying to or from any Household IBAN a Transfer. Pairing
 then links each unpaired Transfer side with the Transaction in another Account that has the equal
-and opposite amount within ±3 days; a side paying to a Household IBAN pairs only within that
-IBAN's Account. The closest pairs are linked first. Pairing works in either import order: a side
+and opposite amount within ±3 days; a side paying to a Household IBAN pairs only with a side in
+that IBAN's Account, from either end. The closest pairs are linked first. Pairing works in either import order: a side
 already imported finds its counterpart among the new Transactions, and a new side finds it among
 the existing ones. A counterpart categorized by a Rule or a Categorizer becomes a Transfer.
 
@@ -126,11 +126,17 @@ def _sides(new_transactions: TransactionQuerySet) -> list[Transaction]:
 def _candidates(side: Transaction) -> TransactionQuerySet:
     """Returns the Transactions that could be the other side of the Transfer's Transaction.
 
-    These are the unpaired ones within reach of it. When it names a Household IBAN, only that Account's Transactions count.
+    These are the unpaired ones within reach of it. When it names a Household IBAN, only that Account's Transactions count,
+    and one naming a Household IBAN of another Account never counts.
     """
     candidates = (
         Transaction.objects.filter(_within_reach_of(side), counterpart__isnull=True)
         .filter(_counterpart_outcome())
+        .exclude(
+            counterparty_iban__in=Subquery(
+                AccountIBAN.objects.exclude(account_id=side.account_id).values("iban")
+            )
+        )
         .select_related("account")
     )
     # Paid to or from a Household IBAN: the other side can only be in that IBAN's Account.
