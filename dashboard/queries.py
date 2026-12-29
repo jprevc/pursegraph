@@ -51,7 +51,7 @@ class Filters:
         """The filters in a request's query, `member` and any number of `account`; unknown ones are ignored.
         `of_account` is each Account's bucket, when the caller has already looked it up."""
         if of_account is None:
-            of_account, _labels = buckets()
+            of_account = buckets().of_account
         member = params.get("member")
         chosen = {
             int(account_id) for account_id in params.getlist("account") if account_id.isdigit()
@@ -468,9 +468,18 @@ def trends_transactions(period: Period, filters: Filters, key: str) -> QuerySet[
     return spending_transactions(period, filters, line)
 
 
-def buckets() -> tuple[dict[int, str], dict[str, str]]:
-    """Each Account's Per Member bucket, its Member's key or the Joint one when several Members own it, and each
-    bucket's label."""
+@dataclass(frozen=True, kw_only=True)
+class Buckets:
+    """The Per Member buckets: `of_account` maps each Account's id to its bucket's key, its Member's or the Joint
+    one when several Members own it, and `labels` maps each bucket's key to its label."""
+
+    of_account: dict[int, str]
+    labels: dict[str, str]
+
+
+def buckets() -> Buckets:
+    """Returns each Account's Per Member bucket, its Member's key or the Joint one when several Members own it, and
+    each bucket's label."""
     of_account, labels = {}, {}
     for account in Account.objects.prefetch_related("owners"):
         owners = list(account.owners.all())
@@ -481,20 +490,30 @@ def buckets() -> tuple[dict[int, str], dict[str, str]]:
             key = JOINT
         of_account[account.pk] = key
     labels[JOINT] = _("Joint")
-    return of_account, labels
+    return Buckets(of_account=of_account, labels=labels)
 
 
 def _bucket(key: str) -> list[int]:
     """The Accounts in one Per Member bucket."""
-    of_account, _labels = buckets()
+    of_account = buckets().of_account
     return [account for account, bucket in of_account.items() if bucket == key]
 
 
-def filter_choices() -> tuple[list[tuple[str, str]], list[Account]]:
-    """What the filter bar offers: each Per Member bucket's key and label, Members by name then Joint, and the
-    Accounts that receive Statements."""
-    of_account, labels = buckets()
-    keys = set(of_account.values())
+@dataclass(frozen=True, kw_only=True)
+class FilterChoices:
+    """What the filter bar offers: `members`, each Per Member bucket's key and label, Members by name then Joint,
+    and `accounts`, the Accounts that receive Statements."""
+
+    members: list[tuple[str, str]]
+    accounts: list[Account]
+
+
+def filter_choices() -> FilterChoices:
+    """Returns what the filter bar offers: each Per Member bucket's key and label, Members by name then Joint, and
+    the Accounts that receive Statements."""
+    member_buckets = buckets()
+    labels = member_buckets.labels
+    keys = set(member_buckets.of_account.values())
     members = sorted(
         (bucket_key for bucket_key in keys if bucket_key != JOINT),
         key=lambda bucket_key: labels[bucket_key].casefold(),
@@ -502,7 +521,9 @@ def filter_choices() -> tuple[list[tuple[str, str]], list[Account]]:
     if JOINT in keys:
         members.append(JOINT)
     accounts = [account for account in Account.objects.all() if account.receives_statements]
-    return [(bucket_key, labels[bucket_key]) for bucket_key in members], accounts
+    return FilterChoices(
+        members=[(bucket_key, labels[bucket_key]) for bucket_key in members], accounts=accounts
+    )
 
 
 def per_member(period: Period, filters: Filters) -> ViewData:
@@ -510,7 +531,8 @@ def per_member(period: Period, filters: Filters) -> ViewData:
     own rather than shared out. A Member's key drills into their spending; with ":<Category key>", one segment.
     It compares every Member, so it ignores the Member filter."""
     filters = replace(filters, member=None)
-    of_account, labels = buckets()
+    member_buckets = buckets()
+    of_account, labels = member_buckets.of_account, member_buckets.labels
     by_bucket: dict[str, dict[str, Decimal]] = {}
     for (account, category), total in _counted_by(
         _spending(period, filters), "account", "category"
@@ -738,7 +760,7 @@ def transactions_params(
         return transactions_params("spending", period, filters, line)
     if view == "per_member":
         member, _sep, segment = key.partition(":")
-        if not segment or member not in buckets()[0].values():
+        if not segment or member not in buckets().of_account.values():
             return None
         return transactions_params("spending", period, replace(filters, member=member), segment)
     if view == "money_flow":
@@ -786,9 +808,18 @@ class Tile:
         return "more" if self.amount > self.previous else "less"
 
 
-def _headline(period: Period, filters: Filters) -> tuple[Decimal, Decimal, Decimal]:
-    """Money out, money in and their net, the net counting what Transfers moved to or from other Members under a
-    Member filter, as Cash flow does."""
+@dataclass(frozen=True, kw_only=True)
+class Headline:
+    """A Period's headline figures, which the stat tiles show: its `money_out`, its `money_in` and their `net`."""
+
+    money_out: Decimal
+    money_in: Decimal
+    net: Decimal
+
+
+def _headline(period: Period, filters: Filters) -> Headline:
+    """Returns the Period's money out, money in and their net, the net counting what Transfers moved to or from
+    other Members under a Member filter, as Cash flow does."""
     totals = _transactions(period, filters).aggregate(
         money_in=Sum("amount", filter=MONEY_IN), money_out=-Sum("amount", filter=MONEY_OUT)
     )
@@ -796,30 +827,36 @@ def _headline(period: Period, filters: Filters) -> tuple[Decimal, Decimal, Decim
     others = _to_other_members(period, filters).aggregate(total=Sum("amount"))["total"] or Decimal(
         0
     )
-    return money_out, money_in, money_in - money_out + others
+    return Headline(money_out=money_out, money_in=money_in, net=money_in - money_out + others)
 
 
-def awaiting_review(period: Period, filters: Filters) -> tuple[Decimal, Decimal | None]:
-    """The Period's money out awaiting review, and its share of all money out (None when there is none to share)."""
+@dataclass(frozen=True, kw_only=True)
+class AwaitingReview:
+    """A Period's money out awaiting review: its `amount`, and its `share` of all money out (None when there is no
+    money out to share)."""
+
+    amount: Decimal
+    share: Decimal | None
+
+
+def awaiting_review(period: Period, filters: Filters) -> AwaitingReview:
+    """Returns the Period's money out awaiting review, and its share of all money out."""
     totals = _spending(period, filters).aggregate(
         awaiting=-Sum("amount", filter=UNRESOLVED), spent=-Sum("amount")
     )
     awaiting, spent = totals["awaiting"] or Decimal(0), totals["spent"] or Decimal(0)
-    return awaiting, awaiting / spent if spent > 0 else None
+    return AwaitingReview(amount=awaiting, share=awaiting / spent if spent > 0 else None)
 
 
 def tiles(view: str, period: Period, filters: Filters) -> list[Tile]:
     """Spent, Money in and Net for the Period, each against the Period before, under the filters the view itself
     heeds: Per Member ignores the Member filter."""
     filters = heeded(view, filters)
-    (spent, money_in, net), (spent_before, money_in_before, net_before) = (
-        _headline(period, filters),
-        _headline(period.previous, filters),
-    )
+    headline, before = _headline(period, filters), _headline(period.previous, filters)
     return [
-        Tile(_("Spent"), spent, spent_before),
-        Tile(_("Money in"), money_in, money_in_before),
-        Tile(_("Net"), net, net_before, signed=True),
+        Tile(_("Spent"), headline.money_out, before.money_out),
+        Tile(_("Money in"), headline.money_in, before.money_in),
+        Tile(_("Net"), headline.net, before.net, signed=True),
     ]
 
 

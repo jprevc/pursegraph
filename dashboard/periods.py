@@ -45,6 +45,16 @@ def _month_end(year: int, month: int) -> date:
     return _month_start(year, month + 1) - timedelta(days=1)
 
 
+@dataclass(frozen=True, kw_only=True)
+class UnitOption:
+    """One option of the period selector: the `token` of the Period it switches to, its unit's `label`, and
+    whether it is `selected`, the shown Period's unit."""
+
+    token: str
+    label: str
+    selected: bool
+
+
 @dataclass(frozen=True)
 class Period:
     """A span of dates the dashboard shows: its unit (month, quarter, year or last 12 months), first day and last day."""
@@ -176,11 +186,10 @@ class Period:
             return Period("custom", self.start, self.end)
         return Period.containing(unit, min(self.end, today()))
 
-    def units(self, offered: "Collection[str]") -> list[tuple[str, str, bool]]:
-        """The period selector's options, of the `offered` units: each unit's token, label and whether it is this
-        Period's unit."""
+    def units(self, offered: "Collection[str]") -> list[UnitOption]:
+        """The period selector's options, one for each of the `offered` units."""
         return [
-            (self.as_unit(unit).token, str(label), unit == self.unit)
+            UnitOption(token=self.as_unit(unit).token, label=str(label), selected=unit == self.unit)
             for unit, label in UNITS
             if unit in offered
         ]

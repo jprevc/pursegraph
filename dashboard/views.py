@@ -183,7 +183,8 @@ def show(request, view: str):
         else None
     )
     view_template = f"dashboard/_{dashboard_view.name}.html"
-    members, accounts = queries.filter_choices()
+    choices = queries.filter_choices()
+    members, accounts = choices.members, choices.accounts
     # A mark's drill-down address is `drill` plus its key.
     chart = {
         **data.chart,
@@ -250,20 +251,30 @@ def show(request, view: str):
     return response
 
 
-def _drill_query(dashboard_view: View, query: QueryDict) -> tuple[Period, queries.Filters, str]:
-    """What a drill-down's `query` names: its period, its filters and its mark."""
-    return (
-        dashboard_view.period_in(query),
-        queries.Filters.from_query(query),
-        query.get(dashboard_view.mark_param, ""),
+@dataclass(frozen=True, kw_only=True)
+class DrillQuery:
+    """What a drill-down's query names: its `period`, its `filters` and the `mark` it drills into."""
+
+    period: Period
+    filters: queries.Filters
+    mark: str
+
+
+def _drill_query(dashboard_view: View, query: QueryDict) -> DrillQuery:
+    """Returns what a drill-down's `query` names: its period, its filters and its mark."""
+    return DrillQuery(
+        period=dashboard_view.period_in(query),
+        filters=queries.Filters.from_query(query),
+        mark=query.get(dashboard_view.mark_param, ""),
     )
 
 
 def drill_rows(view: str, query: QueryDict) -> QuerySet[Transaction]:
     """The drill-down's Transactions for its `query`, each with what it counts there."""
     dashboard_view = _view(view)
+    drill_query = _drill_query(dashboard_view, query)
     drill_transactions = queries.drill_down(
-        dashboard_view.name, *_drill_query(dashboard_view, query)
+        dashboard_view.name, drill_query.period, drill_query.filters, drill_query.mark
     ).select_related("account", "subcategory__category")
     return drill_transactions.order_by(*_ordering(query))
 
@@ -287,7 +298,8 @@ def transactions(request, view: str):
     """The drill-down: the Transactions behind one chart mark, as rows with inline outcome editing, in a card titled
     by the mark and the period."""
     dashboard_view = _view(view)
-    period, filters, key = _drill_query(dashboard_view, request.GET)
+    drill_query = _drill_query(dashboard_view, request.GET)
+    period, filters, key = drill_query.period, drill_query.filters, drill_query.mark
     drill_transactions = drill_rows(view, request.GET)
     label = queries.mark_label(dashboard_view.name, period, filters, key) or _("Transactions")
     judged = completeness.Tracking(

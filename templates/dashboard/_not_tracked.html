@@ -7,7 +7,7 @@
   {# The timeline is drawn for the eye; the list under it reads it out. #}
   <div class="timeline" style="--months: {{ card.months|length }}" aria-hidden="true">
     {% if card.shown %}<span class="timeline-shown" style="grid-row: 1 / span {{ card.rows|length|add:1 }}; grid-column: {{ card.shown.column|add:1 }} / span {{ card.shown.span }}"></span>{% endif %}
-    {% for month, shown in card.columns %}{% with jan=month.start.month|add:"-1"|divisibleby:12 %}<span class="timeline-month{% if month.start.month|add:2|divisibleby:3 %} quarter{% endif %}{% if shown %} shown{% endif %}" style="grid-row: 1; grid-column: {{ forloop.counter|add:1 }}">{% if jan or forloop.first %}{{ month.start|date:"M Y" }}{% else %}{{ month.start|date:"M" }}{% endif %}</span>{% endwith %}{% endfor %}
+    {% for column in card.columns %}{% with month=column.month jan=column.month.start.month|add:"-1"|divisibleby:12 %}<span class="timeline-month{% if month.start.month|add:2|divisibleby:3 %} quarter{% endif %}{% if column.shown %} shown{% endif %}" style="grid-row: 1; grid-column: {{ forloop.counter|add:1 }}">{% if jan or forloop.first %}{{ month.start|date:"M Y" }}{% else %}{{ month.start|date:"M" }}{% endif %}</span>{% endwith %}{% endfor %}
     {% for row in card.rows %}
     <span class="timeline-account" style="grid-row: {{ forloop.counter|add:1 }}; grid-column: 1">{{ row.account.name }}</span>
     {% with line=forloop.counter|add:1 %}{% for stretch in row.stretches %}<span class="{% if stretch.tracked %}tracked{% else %}untracked{% endif %}" style="grid-row: {{ line }}; grid-column: {{ stretch.column|add:1 }} / span {{ stretch.span }}"></span>{% endfor %}{% endwith %}

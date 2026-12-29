@@ -8,7 +8,7 @@
   <form class="unit" method="get" action="{{ view_url }}" hx-get="{{ view_url }}" hx-trigger="change">
     {% for name, value in filters.params %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
     <select name="period" aria-label="{% translate 'Period' %}">
-      {% for token, label, selected in period_units %}<option value="{{ token }}"{% if selected %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      {% for option in period_units %}<option value="{{ option.token }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
     </select>
     <noscript><button type="submit">{% translate "Show" %}</button></noscript>
   </form>

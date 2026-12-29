@@ -3,6 +3,7 @@ filters include, to say how complete a period's numbers are."""
 
 import html
 import re
+from dataclasses import dataclass
 from datetime import date
 from itertools import count
 from typing import TypedDict
@@ -329,6 +330,47 @@ def test_the_not_tracked_card_has_a_coverage_timeline(
         "Ana's Sparkasse: has Statements Jan – Oct 2026",
         "Joint Revolut: has Statements Feb – Oct 2026",
         "Marko's N26: has Statements Jan – Jun 2026, Aug – Sep 2026",
+    ]
+
+
+@dataclass(frozen=True, kw_only=True)
+class TimelineMonth:
+    """One month column heading on the Not tracked card's timeline: its `label` and its `classes` besides
+    `timeline-month`."""
+
+    label: str
+    classes: str
+
+
+def timeline_months(card: str) -> list[TimelineMonth]:
+    """Returns each month column heading on the card's timeline, in order."""
+    return [
+        TimelineMonth(label=label, classes=classes.strip())
+        for classes, label in re.findall(
+            r'<span class="timeline-month([^"]*)"[^>]*>([^<]*)</span>', card
+        )
+    ]
+
+
+def test_the_not_tracked_timeline_heads_each_month_and_marks_the_shown_one(
+    logged_in_client: Client, covered: Covered
+) -> None:
+    joint = covered["Joint Revolut"].pk
+    card = not_tracked_card(
+        page(logged_in_client, "/cashflow/", {"period": "2026-01", "account": joint})
+    )
+    assert card
+    assert timeline_months(card) == [
+        TimelineMonth(label="Jan 2026", classes="quarter shown"),
+        TimelineMonth(label="Feb", classes=""),
+        TimelineMonth(label="Mar", classes=""),
+        TimelineMonth(label="Apr", classes="quarter"),
+        TimelineMonth(label="May", classes=""),
+        TimelineMonth(label="Jun", classes=""),
+        TimelineMonth(label="Jul", classes="quarter"),
+        TimelineMonth(label="Aug", classes=""),
+        TimelineMonth(label="Sep", classes=""),
+        TimelineMonth(label="Oct", classes="quarter"),
     ]
 
 

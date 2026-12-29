@@ -129,7 +129,7 @@ class Choice:
     mark: str = ""
     # Each Account's Per Member bucket, looked up once.
     bucket_of_account: dict[int, str] = field(
-        default_factory=lambda: buckets()[0], compare=False, repr=False
+        default_factory=lambda: buckets().of_account, compare=False, repr=False
     )
 
     @classmethod
@@ -139,7 +139,7 @@ class Choice:
         view = params.get("view", "")
         direction = params.get("dir", "")
         sort = params.get("sort", "")
-        of_account, _labels = buckets()
+        of_account = buckets().of_account
         return cls(
             period=Period.named_in(params),
             filters=Filters.from_query(params, of_account=of_account),
@@ -491,7 +491,8 @@ def _group(
 def rail(choice: Choice, counts: dict[str, dict[str, int]], total: int) -> list[Group]:
     """The facet rail: Period, Member, Account, Outcome and Decided, each option counted with the other facets held.
     `total` is how many Transactions the choice gives, the count of a chosen period the months don't name."""
-    members, accounts = filter_choices()
+    choices = filter_choices()
+    members, accounts = choices.members, choices.accounts
     first = Transaction.objects.aggregate(first=Min("date"))["first"]
 
     # Period: All time, then each month newest first, and a chosen period of another unit on top.
