@@ -80,6 +80,22 @@ class AccountGap:
         return figures.date_range(self.days.start, self.days.end, year=False)
 
 
+@dataclass(frozen=True, kw_only=True)
+class AccountGaps:
+    """The Gaps of one `account` within some Period, as their `days` in words: "1–31 Jul, 1–17 Oct"."""
+
+    account: Account
+    days: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class TrackedFrom:
+    """An `account` first tracked within some Period, and its `first_day`, its first Coverage day."""
+
+    account: Account
+    first_day: date
+
+
 def _tracked_from(account: Account, start: date) -> str:
     """ "Joint Revolut is tracked from 1 Feb 2026"."""
     return _("%(account)s is tracked from %(date)s") % {
@@ -120,7 +136,7 @@ class Completeness:
     state: str
     months: list[Month]
     gaps: list[AccountGap]
-    tracked_from: list[tuple[Account, date]]
+    tracked_from: list[TrackedFrom]
 
     def month(self, key: str) -> Month | None:
         """The month of the Period that `key` names, if any."""
@@ -131,17 +147,19 @@ class Completeness:
         return [self.month(key) for key in keys]
 
     @property
-    def gaps_by_account(self) -> list[tuple[Account, str]]:
-        """Each Account with a Gap, and its Gaps' days: "1–31 Jul, 1–17 Oct"."""
+    def gaps_by_account(self) -> list[AccountGaps]:
+        """Returns each Account with a Gap, and its Gaps' days."""
         days: dict[Account, list[str]] = {}
         for gap in self.gaps:
             days.setdefault(gap.account, []).append(gap.label)
-        return [(account, ", ".join(labels)) for account, labels in days.items()]
+        return [
+            AccountGaps(account=account, days=", ".join(labels)) for account, labels in days.items()
+        ]
 
     @property
     def tracked_from_labels(self) -> list[str]:
         """What the header line says of each Account tracked only from some day within the Period."""
-        return [_tracked_from(account, start) for account, start in self.tracked_from]
+        return [_tracked_from(later.account, later.first_day) for later in self.tracked_from]
 
 
 class Tracking:
@@ -164,14 +182,14 @@ class Tracking:
             if _overlaps(gap, period)
         ]
 
-    def _tracked_later(self, month: Period) -> list[tuple[Account, date]]:
-        """The Accounts first tracked after the start of `month`, earliest first."""
+    def _tracked_later(self, month: Period) -> list[TrackedFrom]:
+        """Returns the Accounts first tracked after the start of `month`, earliest first."""
         later = [
-            (covered.account, covered.first_day)
+            TrackedFrom(account=covered.account, first_day=covered.first_day)
             for covered in self.accounts
             if covered.first_day > month.start
         ]
-        return sorted(later, key=lambda pair: pair[1])
+        return sorted(later, key=lambda tracked: tracked.first_day)
 
     def month(self, month: Period) -> Month:
         """The state of `month`, the first of Partial, Not tracked, Partly tracked and In progress that it is, or
@@ -195,7 +213,7 @@ class Tracking:
             return Month(
                 month,
                 PARTLY_TRACKED,
-                "; ".join(_tracked_from(account, first_day) for account, first_day in later),
+                "; ".join(_tracked_from(tracked.account, tracked.first_day) for tracked in later),
             )
         if month.start <= today <= month.end:
             so_far = formats.date_format(today, "MONTH_DAY_FORMAT")
@@ -210,12 +228,18 @@ class Tracking:
         tracked_from: dict[Account, date] = {}
         for month in months:
             if month.state != NOT_TRACKED and month.period.start <= self.today:
-                tracked_from.update(self._tracked_later(month.period))
+                tracked_from.update(
+                    (tracked.account, tracked.first_day)
+                    for tracked in self._tracked_later(month.period)
+                )
         return Completeness(
             next(state for state in PRECEDENCE if state in states or state == COMPLETE),
             months,
             self._gaps_within(period),
-            sorted(tracked_from.items(), key=lambda pair: pair[1]),
+            [
+                TrackedFrom(account=account, first_day=first_day)
+                for account, first_day in sorted(tracked_from.items(), key=lambda pair: pair[1])
+            ],
         )
 
 
@@ -289,6 +313,15 @@ class TimelineRow:
         )
 
 
+@dataclass(frozen=True, kw_only=True)
+class MonthColumn:
+    """One month column on the Not tracked card's timeline: its `month`, and whether the shown Period holds it,
+    `shown`."""
+
+    month: Period
+    shown: bool
+
+
 @dataclass(frozen=True)
 class NotTracked:
     """What the Not tracked card shows for a Period wholly before every included Account's first Coverage day:
@@ -303,10 +336,13 @@ class NotTracked:
     shown: Columns | None
 
     @property
-    def columns(self) -> list[tuple[Period, bool]]:
-        """Each month column, and whether the shown Period holds it."""
+    def columns(self) -> list[MonthColumn]:
+        """Returns each month column, and whether the shown Period holds it."""
         first, span = (self.shown.column, self.shown.span) if self.shown else (0, 0)
-        return [(month, first <= i < first + span) for i, month in enumerate(self.months, start=1)]
+        return [
+            MonthColumn(month=month, shown=first <= i < first + span)
+            for i, month in enumerate(self.months, start=1)
+        ]
 
 
 def not_tracked(period: Period, tracking: Tracking, household_start: date) -> NotTracked:

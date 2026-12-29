@@ -98,7 +98,9 @@ def test_spending_counts_each_part_in_its_own_category_and_nothing_awaiting_revi
         "Home": (Decimal("30.00"), {"Furniture & household": Decimal("30.00")}),
     }
     assert queries.view_data("spending", SEPTEMBER, Filters()).total == Decimal("80.00")
-    assert queries.awaiting_review(SEPTEMBER, Filters()) == (Decimal(0), Decimal(0))
+    assert queries.awaiting_review(SEPTEMBER, Filters()) == queries.AwaitingReview(
+        amount=Decimal(0), share=Decimal(0)
+    )
 
 
 def test_cash_flow_counts_a_split_purchase_as_money_out(hypermarket: Transaction) -> None:

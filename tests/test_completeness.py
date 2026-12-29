@@ -332,6 +332,38 @@ def test_the_not_tracked_card_has_a_coverage_timeline(
     ]
 
 
+def timeline_months(card: str) -> list[tuple[str, str]]:
+    """Each month column heading on the card's timeline, and its classes besides `timeline-month`."""
+    return [
+        (label, classes.strip())
+        for classes, label in re.findall(
+            r'<span class="timeline-month([^"]*)"[^>]*>([^<]*)</span>', card
+        )
+    ]
+
+
+def test_the_not_tracked_timeline_heads_each_month_and_marks_the_shown_one(
+    logged_in_client: Client, covered: Covered
+) -> None:
+    joint = covered["Joint Revolut"].pk
+    card = not_tracked_card(
+        page(logged_in_client, "/cashflow/", {"period": "2026-01", "account": joint})
+    )
+    assert card
+    assert timeline_months(card) == [
+        ("Jan 2026", "quarter shown"),
+        ("Feb", ""),
+        ("Mar", ""),
+        ("Apr", "quarter"),
+        ("May", ""),
+        ("Jun", ""),
+        ("Jul", "quarter"),
+        ("Aug", ""),
+        ("Sep", ""),
+        ("Oct", "quarter"),
+    ]
+
+
 def test_a_partly_covered_period_shows_its_view(logged_in_client: Client, covered: Covered) -> None:
     content = page(logged_in_client, "/spending/", {"period": "2026-01"})
     assert not not_tracked_card(content)
