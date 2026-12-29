@@ -9,6 +9,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 
 from ledger.models import Account, Transaction
+from ledger.transfers import closest_candidates, pair
 from members.models import Member
 from tests.conftest import (
     Response,
@@ -468,6 +469,74 @@ def test_a_payment_to_a_household_iban_pairs_only_within_that_account(
         "Awaiting review"
     )
     assert counterpart_of("Ana Novak") is None
+
+
+@pytest.fixture
+def bor(member: Member) -> Account:
+    """Bor's Revolut, which holds the IBAN the Sparkasse fixture pays to."""
+    return make_account("Bor's Revolut", "revolut", member, [REVOLUT_IBAN])
+
+
+@pytest.fixture
+def cilka(member: Member) -> Account:
+    """Cilka's Account, with no IBAN."""
+    return make_account("Cilka's Revolut", "revolut", member)
+
+
+def mark_cilkas_transfer(client: Client, cilka: Account) -> Transaction:
+    """Cilka's manual Transfer of 1500.00 a day after the Sparkasse fixture pays that to Bor's IBAN."""
+    import_revolut(client, cilka, [("2026-09-11", "From Cilka's savings", "1500")])
+    set_outcome(client, "From Cilka's savings", "transfer")
+    return Transaction.objects.get(description="From Cilka's savings")
+
+
+def assert_unpaired_and_unambiguous(*descriptions: str) -> None:
+    for description in descriptions:
+        side = Transaction.objects.get(description=description)
+        assert (side.counterpart_id, side.ambiguous_pairing) == (None, False), description
+
+
+def test_a_side_in_a_third_account_never_pairs_with_a_payment_to_a_household_iban(
+    logged_in_client: Client, sparkasse: Account, bor: Account, cilka: Account
+) -> None:
+    import_sparkasse(logged_in_client)
+    cilkas_side = mark_cilkas_transfer(logged_in_client, cilka)
+
+    pair(Transaction.objects.filter(pk=cilkas_side.pk))
+
+    assert_unpaired_and_unambiguous("Ana Novak", "From Cilka's savings")
+
+
+def test_a_payment_to_a_household_iban_imported_later_skips_a_side_in_a_third_account(
+    logged_in_client: Client, sparkasse: Account, bor: Account, cilka: Account
+) -> None:
+    mark_cilkas_transfer(logged_in_client, cilka)
+
+    summary = import_sparkasse(logged_in_client)
+
+    assert "1 Transfer recognised: 0 paired, 1 one-sided" in page_text(summary)
+    assert_unpaired_and_unambiguous("Ana Novak", "From Cilka's savings")
+
+
+def test_the_ibans_own_account_still_pairs_with_the_payment_beside_a_third_accounts_side(
+    logged_in_client: Client, sparkasse: Account, bor: Account, cilka: Account
+) -> None:
+    mark_cilkas_transfer(logged_in_client, cilka)
+    import_sparkasse(logged_in_client)
+
+    import_revolut(logged_in_client, bor, payment_from_ana())
+
+    assert counterpart_of("Ana Novak") == "Payment from Ana Novak"
+    assert_unpaired_and_unambiguous("From Cilka's savings")
+
+
+def test_a_payment_to_a_household_iban_is_no_candidate_for_a_side_in_a_third_account(
+    logged_in_client: Client, sparkasse: Account, bor: Account, cilka: Account
+) -> None:
+    import_sparkasse(logged_in_client)
+    cilkas_side = mark_cilkas_transfer(logged_in_client, cilka)
+
+    assert closest_candidates(cilkas_side) == []
 
 
 def test_a_payment_to_another_members_account_is_a_transfer(
