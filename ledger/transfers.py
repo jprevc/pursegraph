@@ -1,11 +1,12 @@
 """Recognising Transfers at import, and pairing their two sides.
 
-The IBAN rule makes a new Transaction paying to or from any Household IBAN a Transfer. Pairing
-then links each unpaired Transfer side with the Transaction in another Account that has the equal
-and opposite amount within ±3 days; a side paying to a Household IBAN pairs only with a side in
-that IBAN's Account, from either end. The closest pairs are linked first. Pairing works in either import order: a side
-already imported finds its counterpart among the new Transactions, and a new side finds it among
-the existing ones. A counterpart categorized by a Rule or a Categorizer becomes a Transfer.
+The IBAN rule makes a new Transaction paying to or from any Household IBAN a Transfer. Pairing then
+links each unpaired Transfer side with the Transaction in another Account that has the equal and
+opposite amount within ±3 days; a side paying to a Household IBAN pairs only with a side in that
+IBAN's Account, from either end. The closest pairs are linked first. Pairing works in either import
+order: a side already imported finds its counterpart among the new Transactions, and a new side
+finds it among the existing ones. A counterpart categorized by a Rule or a Categorizer becomes a
+Transfer.
 
 A tie, whether a side has several equally close candidates or a candidate several equally close
 sides, leaves those sides unpaired and in the Review queue as ambiguous pairings, until a Member

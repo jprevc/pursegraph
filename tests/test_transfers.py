@@ -472,12 +472,15 @@ def test_a_payment_to_a_household_iban_pairs_only_within_that_account(
 
 
 @pytest.fixture
-def bor_and_cilka(member: Member) -> tuple[Account, Account]:
-    """Bor's Revolut, which holds the IBAN the Sparkasse fixture pays to, and Cilka's Account, with no IBAN."""
-    return (
-        make_account("Bor's Revolut", "revolut", member, [REVOLUT_IBAN]),
-        make_account("Cilka's Revolut", "revolut", member),
-    )
+def bor(member: Member) -> Account:
+    """Bor's Revolut, which holds the IBAN the Sparkasse fixture pays to."""
+    return make_account("Bor's Revolut", "revolut", member, [REVOLUT_IBAN])
+
+
+@pytest.fixture
+def cilka(member: Member) -> Account:
+    """Cilka's Account, with no IBAN."""
+    return make_account("Cilka's Revolut", "revolut", member)
 
 
 def mark_cilkas_transfer(client: Client, cilka: Account) -> Transaction:
@@ -494,10 +497,10 @@ def assert_unpaired_and_unambiguous(*descriptions: str) -> None:
 
 
 def test_a_side_in_a_third_account_never_pairs_with_a_payment_to_a_household_iban(
-    logged_in_client: Client, sparkasse: Account, bor_and_cilka: tuple[Account, Account]
+    logged_in_client: Client, sparkasse: Account, bor: Account, cilka: Account
 ) -> None:
     import_sparkasse(logged_in_client)
-    cilkas_side = mark_cilkas_transfer(logged_in_client, bor_and_cilka[1])
+    cilkas_side = mark_cilkas_transfer(logged_in_client, cilka)
 
     pair(Transaction.objects.filter(pk=cilkas_side.pk))
 
@@ -505,9 +508,9 @@ def test_a_side_in_a_third_account_never_pairs_with_a_payment_to_a_household_iba
 
 
 def test_a_payment_to_a_household_iban_imported_later_skips_a_side_in_a_third_account(
-    logged_in_client: Client, sparkasse: Account, bor_and_cilka: tuple[Account, Account]
+    logged_in_client: Client, sparkasse: Account, bor: Account, cilka: Account
 ) -> None:
-    mark_cilkas_transfer(logged_in_client, bor_and_cilka[1])
+    mark_cilkas_transfer(logged_in_client, cilka)
 
     summary = import_sparkasse(logged_in_client)
 
@@ -516,9 +519,8 @@ def test_a_payment_to_a_household_iban_imported_later_skips_a_side_in_a_third_ac
 
 
 def test_the_ibans_own_account_still_pairs_with_the_payment_beside_a_third_accounts_side(
-    logged_in_client: Client, sparkasse: Account, bor_and_cilka: tuple[Account, Account]
+    logged_in_client: Client, sparkasse: Account, bor: Account, cilka: Account
 ) -> None:
-    bor, cilka = bor_and_cilka
     mark_cilkas_transfer(logged_in_client, cilka)
     import_sparkasse(logged_in_client)
 
@@ -529,10 +531,10 @@ def test_the_ibans_own_account_still_pairs_with_the_payment_beside_a_third_accou
 
 
 def test_a_payment_to_a_household_iban_is_no_candidate_for_a_side_in_a_third_account(
-    logged_in_client: Client, sparkasse: Account, bor_and_cilka: tuple[Account, Account]
+    logged_in_client: Client, sparkasse: Account, bor: Account, cilka: Account
 ) -> None:
     import_sparkasse(logged_in_client)
-    cilkas_side = mark_cilkas_transfer(logged_in_client, bor_and_cilka[1])
+    cilkas_side = mark_cilkas_transfer(logged_in_client, cilka)
 
     assert closest_candidates(cilkas_side) == []
 
