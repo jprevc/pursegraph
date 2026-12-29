@@ -3,6 +3,7 @@ filters include, to say how complete a period's numbers are."""
 
 import html
 import re
+from dataclasses import dataclass
 from datetime import date
 from itertools import count
 from typing import TypedDict
@@ -332,10 +333,19 @@ def test_the_not_tracked_card_has_a_coverage_timeline(
     ]
 
 
-def timeline_months(card: str) -> list[tuple[str, str]]:
-    """Each month column heading on the card's timeline, and its classes besides `timeline-month`."""
+@dataclass(frozen=True, kw_only=True)
+class TimelineMonth:
+    """One month column heading on the Not tracked card's timeline: its `label` and its `classes` besides
+    `timeline-month`."""
+
+    label: str
+    classes: str
+
+
+def timeline_months(card: str) -> list[TimelineMonth]:
+    """Returns each month column heading on the card's timeline, in order."""
     return [
-        (label, classes.strip())
+        TimelineMonth(label=label, classes=classes.strip())
         for classes, label in re.findall(
             r'<span class="timeline-month([^"]*)"[^>]*>([^<]*)</span>', card
         )
@@ -351,16 +361,16 @@ def test_the_not_tracked_timeline_heads_each_month_and_marks_the_shown_one(
     )
     assert card
     assert timeline_months(card) == [
-        ("Jan 2026", "quarter shown"),
-        ("Feb", ""),
-        ("Mar", ""),
-        ("Apr", "quarter"),
-        ("May", ""),
-        ("Jun", ""),
-        ("Jul", "quarter"),
-        ("Aug", ""),
-        ("Sep", ""),
-        ("Oct", "quarter"),
+        TimelineMonth(label="Jan 2026", classes="quarter shown"),
+        TimelineMonth(label="Feb", classes=""),
+        TimelineMonth(label="Mar", classes=""),
+        TimelineMonth(label="Apr", classes="quarter"),
+        TimelineMonth(label="May", classes=""),
+        TimelineMonth(label="Jun", classes=""),
+        TimelineMonth(label="Jul", classes="quarter"),
+        TimelineMonth(label="Aug", classes=""),
+        TimelineMonth(label="Sep", classes=""),
+        TimelineMonth(label="Oct", classes="quarter"),
     ]
 
 
